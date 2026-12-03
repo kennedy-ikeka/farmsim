@@ -25,6 +25,7 @@ class Stock():
     count: int
     size: FISH_SIZES
     phases: list[Phase]
+    std: float = .2
     gap: Optional[int] = None
 
     @property

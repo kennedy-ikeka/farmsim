@@ -220,6 +220,7 @@ class TestFish():
             fish_params = p["fish_params"]
             f = Fish(sim=sim, pond_id=pond.id, **fish_params)
 
+        total_rank = 0
         for p in params:
             fish_params = p["fish_params"]
             hunt_rate = p["hunt_rate"]
@@ -231,6 +232,9 @@ class TestFish():
 
             f_rank = fish.get_feeding_rank()
             assert rank == round(f_rank, 2)
+
+            total_rank += f_rank
+        assert total_rank == 1
 
     @pytest.mark.parametrize("params", [
         {

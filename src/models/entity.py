@@ -6,6 +6,8 @@ from simpy.core import SimTime, Environment
 from simpy.events import Process
 from simpy import Container
 
+from src.utils.conversion import EPS
+
 class Simlog(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
     
@@ -53,7 +55,7 @@ class Entity(Simlog):
         """Run the entity"""
         if not self.active:
             return
-        self.env.run(until=until)   
+        self.env.run(until=until+EPS)   
 
     def get_age(self):
         return int(self.env.now - self.start_time)

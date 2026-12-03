@@ -4,10 +4,10 @@ from pydantic import Field, computed_field
 from simpy import Container
 import numpy as np
 
-from models.animal import MORTALITY_TYPES
+from src.models.animal import MORTALITY_TYPES
 from src.models.fish import FishModel, FISH_SIZE_DETAILS
 from src.models.pond import POND_FEED_TYPES, PondModel
-from src.utils.conversion import to_kilo
+from src.utils.conversion import EPS, to_kilo
 
 feeding_logs = []
 
@@ -52,11 +52,12 @@ class Fish(FishModel):
 
     def get_feeding_rank(self) -> float:
         pond = self.get_pond()
-        rates = sum(f.get_hunt_rate() for f in pond.get_fishes())
-        if rates == 0:
+        pond_rates = sum(f.get_hunt_rate() for f in pond.get_fishes())
+        if pond_rates == 0:
             return 0
+
         hunt_rate = self.get_hunt_rate()
-        return hunt_rate / rates
+        return hunt_rate / pond_rates
 
     def get_hunger_weight(self):
         """Get the maximum weight of feed it can consume at the moment"""
@@ -68,7 +69,7 @@ class Fish(FishModel):
         waste_rate = 1 - self.get_hunger_rate() 
         return waste_rate * self._stomach_weight
 
-    def eat(self, feed_weight, fcr: float, feed_type: POND_FEED_TYPES):
+    def eat(self, feed_weight, fcr: float):
         """Quench hunger by amount of feed"""
         if feed_weight <= 0:
             return
@@ -77,33 +78,25 @@ class Fish(FishModel):
         hunger_weight = self.get_hunger_weight()
         if hunger_weight <= 0:
             return
-        
-        can_eat = min(hunger_weight, feed_weight) # Can only eat as much as it is hungry
-        quench_rate = can_eat / hunger_weight
+
+        quench_rate = feed_weight / hunger_weight
         quench_level = quench_rate * hunger_level
 
         yield self.containers['stomach'].put(quench_level) # Quench hunger
         self.info(f"Quenched {((quench_level * 100)/self.containers['stomach'].capacity):.2f}% of hunger")
 
-        weight_gained = can_eat/fcr
+        weight_gained = feed_weight/fcr
         yield self.containers['weight'].put(weight_gained) # Gain weight
         self.info(f"Gained weight by ({(weight_gained * 100)/self.containers['weight'].level:.2f}% )")
         self.feeding.append({ 
             "time": self.env.now,
             "hunger_level": round(hunger_level),
             "hunger_weight": round(hunger_weight, 2),
-            "feed_weight": round(can_eat, 2), 
+            "feed_weight": round(feed_weight, 2), 
             "quench_rate": round(quench_rate * 100),
             "stomach_level": round(self.containers['stomach'].level),
             "weight": round(self.containers['weight'].level)
         })
-
-        if feed_type == 'CANNIBALISM':
-            return
-
-        pond = self.get_pond()
-        yield pond.containers[feed_type].get(can_eat) # Update feed resource
-        self.info(f"Eat {feed_type} weighing {can_eat}")
 
     def hunt(self, issolated=False):
         """Hunt for food in the pond"""
@@ -113,47 +106,52 @@ class Fish(FishModel):
             self.info(f"Hunting for food in the pond")     
 
             pond = self.get_pond()
-            if pond.containers['SUPPLIMENT_FEED'].level > 0:
-                yield self.env.process(self.hunt_feed('SUPPLIMENT_FEED'))
-                continue
-
             if pond.containers['NATURAL_FEED'].level > 0:
                 yield self.env.process(self.hunt_feed('NATURAL_FEED'))
-                continue
 
-            yield self.env.process(self.hunt_feed('CANNIBALISM'))
-                
+            yield self.env.process(self.cannibalize())                
 
     def hunt_feed(self, feed_type: POND_FEED_TYPES):
         pond = self.get_pond()
-        if feed_type == 'CANNIBALISM':
-            yield self.env.process(self.cannibalize())
+        feeding_rank = self.get_feeding_rank()   
+        pond_feed = pond.containers[feed_type]
+
+        feed_weight = min(pond_feed.level * feeding_rank, self.get_hunger_weight())
+        feed_weight = min([pond_feed.level, feed_weight]) # Can only eat as much as it is hungry
+
+        if feed_weight <= EPS:
+            yield self.env.timeout(0)
             return
 
-        feeding_rank = self.get_feeding_rank()   
-        feed_weight = pond.containers[feed_type].level * feeding_rank
+        self.info(f"Eat {feed_type} weighing {feed_weight}")
+        yield pond.containers[feed_type].get(feed_weight) # Update feed resource
 
-        self.info(f"Caught feed weighing {feed_weight}")
-        yield self.env.process(self.eat(feed_weight=feed_weight, fcr=1, feed_type=feed_type)) # Eat
+        self.info(f"Caught {feed_type} weighing {feed_weight}")
+        yield self.env.process(self.eat(feed_weight=feed_weight, fcr=1)) # Eat
 
     def cannibalize(self):
-        yield self.env.timeout(0)
         pond = self.get_pond()
+
         # get a random fish that can quench hunger
         hunger_weight = self.get_hunger_weight()
+        if hunger_weight == 0:
+            yield self.env.timeout(0)
+            return
+        
         fishes: list[Fish] = self.sim.list_assets('Fish', lambda x: (getattr(x, 'id') in pond.fish_ids) and getattr(x, 'id') != self.id)
         can_eat = [f.id for f in fishes if f.containers['weight'].level <= hunger_weight]
         if len(can_eat) == 0:
+            yield self.env.timeout(0)
             return
         
         # eat and terminate fish
-        to_eat = np.random.choice(can_eat)
+        to_eat = self.rng.choice(can_eat)
         fish: Fish = self.sim.get_asset('Fish', to_eat)
         feed_weight = fish.containers['weight'].level
-        self.info(f"Caught fish weighing {feed_weight}")
-        yield self.env.process(fish.terminate('CANNIBALISM'))
-        yield self.env.process(self.eat(feed_weight=feed_weight, fcr=1, feed_type='CANNIBALISM')) # Eat
 
+        self.info(f"Caught fish weighing {feed_weight}")
+        yield self.env.process(self.eat(feed_weight=feed_weight, fcr=1)) # Eat
+        yield self.env.process(fish.terminate('CANNIBALISM'))
 
     def excrete(self, excrete_weight):
         """Excrete waste"""

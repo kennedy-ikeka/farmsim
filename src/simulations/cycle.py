@@ -1,5 +1,5 @@
-from pydantic import Field, computed_field
-from simpy.events import EventCallback
+from pydantic import Field
+import numpy as np
 
 from src.models.batch import BatchModel
 from src.simulations.batch import Batch
@@ -76,6 +76,12 @@ class Cycle(CycleModel):
                     cycle_id=self.id
                 )
                 phase_batches.append(batch.id)
+                self.sim.add_metric("Batches", self.farm_id, {
+                    "Pond Id": pond.id,
+                    "Quantity": len(fish_ids),
+                    "Size":  batch.get_batch_size(),
+                    "Cycle Id": self.id
+                })
 
             self.batch_ids.append(phase_batches)
             yield self.env.timeout(phase.duration)
@@ -92,8 +98,7 @@ class Cycle(CycleModel):
 
         # Buy the fishes and pay for them
         fish_details = FISH_SIZE_DETAILS[self.stock.size]
-        fish_size = self.rng.integers(fish_details.min_size, fish_details.max_size)
-        total_weight = fish_size * num_fishes
+        fish_size = (fish_details.min_size + fish_details.max_size) / 2
         total_price = to_naira(num_fishes * self.sim.inflated_price(fish_details.default_price))
         total_price_kobo = to_kobo(total_price)
 
@@ -101,24 +106,25 @@ class Cycle(CycleModel):
         yield self.env.process(farm.transact("debit", total_price_kobo, "fishes", self.tag, num_fishes))
 
         # Create the fishes and stock them in the pond
-
-        self.fish_ids = [
-            Fish(
+        deviation = fish_size * self.stock.std
+        print(deviation)
+        for _ in range(num_fishes):            
+            weight = min([max([self.rng.normal(fish_size, deviation), fish_details.min_size]), fish_details.max_size])
+            fish = Fish(
                 sim=self.sim,
                 pond_id=farm.stocking_pond_id, 
                 type='Catfish', 
                 cycle_id=self.id, 
                 farm_id=farm.id,
-                options={"weight": self.rng.exponential(fish_size)}
-            ).id
-            for _ in range(num_fishes)
-        ]
+                options={"weight": weight}
+            )
+            self.fish_ids.append(fish.id)
 
-        self.sim.add_metric("fish-stocks", self.farm_id, {
-            "total_weight": round(total_weight, 2),
-            "quantity": self.stock.count,
-            "price": total_price_kobo,
-            "cycle_id": self.id,
+        self.sim.add_metric("Cycles", self.farm_id, {
+            "Quantity": self.stock.count,
+            "Price": total_price_kobo,
+            "Size": self.stock.size,
+            "Cycle Id": self.id,
         })
 
     def harvest_fishes(self, fraction = 1.0):
@@ -139,11 +145,11 @@ class Cycle(CycleModel):
 
         farm = self.get_farm()
         yield self.env.process(farm.transact("credit", total_price_kobo, "fishes", self.tag, len(to_harvest)))
-        self.sim.add_metric("fish-harvests", self.farm_id, {
-            "total_weight": round(total_weight, 2),
-            "quantity": num_harvest,
-            "price": total_price_kobo,
-            "cycle_id": self.id,
+        self.sim.add_metric("Harvests", self.farm_id, {
+            "Total Weight (g)": round(total_weight, 2),
+            "Quantity": num_harvest,
+            "Price": total_price_kobo,
+            "Cycle Id": self.id,
         })
 
         for fish in to_harvest:
@@ -152,14 +158,16 @@ class Cycle(CycleModel):
 
     def exist(self):
         self.start_time = self.env.now
+
         if self.active:
             self.env.process(self.schedule(self.stock.duration, self.terminate))
-
             yield self.env.process(self.stock_fishes())
-            self.processes["run_phases"] = self.env.process(self.run_next_phase())      
+            self.processes["run_phases"] = self.env.process(self.run_next_phase())  
+    
         yield self.env.timeout(0)
 
     def terminate(self):
+        self.info("Terminating cycle")
         yield self.env.process(self.harvest_fishes())
         self.active = False
 

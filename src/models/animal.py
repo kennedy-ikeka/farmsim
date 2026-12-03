@@ -1,7 +1,6 @@
 
-from typing import Literal, Optional
+from typing import Generator, Literal, Optional
 
-from faker import Generator
 from pydantic import Field
 from simpy.events import ProcessGenerator
 
@@ -39,6 +38,9 @@ class AnimalModel(Asset):
         ...
 
     def hunt(self) -> Generator:
+        ...
+
+    def hunt_feed(self, feed_type) -> Generator:
         ...
 
     def excrete(self, excrete_weight: float) -> Generator:

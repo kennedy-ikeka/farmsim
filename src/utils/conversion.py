@@ -5,6 +5,7 @@ MINUTES_IN_HOUR = 60
 HOURS_IN_DAY = 24
 DAYS_IN_MONTHS = 30
 MONTHS_IN_YEAR = 12
+EPS = 1e-9
 
 def to_kobo(naira):
     return round(naira * NAIRA)

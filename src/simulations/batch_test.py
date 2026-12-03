@@ -105,42 +105,6 @@ class TestBatch:
     @pytest.mark.parametrize("params", [
         {
             "batch_params": {"duration": 1, "cycle_id": "0"},
-            "fish_size": 40,
-            "feeds_params": [],
-            "available_feed": False
-        },
-        {
-            "batch_params": {"duration": 1, "cycle_id": "0"},
-            "fish_size": 40,
-            "feeds_params": [{"name": "Random", "size": 1.5}],
-            "available_feed": True
-        },
-        {
-            "batch_params": {"duration": 1, "cycle_id": "0"},
-            "fish_size": 40,
-            "feeds_params": [{"name": "Random", "size": 6}],
-            "available_feed": False
-        },
-    ])
-    def test_get_feed(self, params):
-        batch_params = params["batch_params"]
-        fish_size = params["fish_size"]
-        feeds_params = params["feeds_params"]
-        available_feed = params["available_feed"]
-
-        sim = Simulation()
-        feeds: list[str] = [Feed(**f, sim=sim).id for f in feeds_params]
-        pond = Pond(sim=sim, type="Portable_Pond")
-        farm = Farm(sim=sim, name="Random", pond_ids=[pond.id], feed_ids=feeds, active=False)
-        fish = Fish(sim=sim, pond_id=pond.id, type="Catfish", options={"weight": fish_size})
-        batch = Batch(sim=sim, farm_id=farm.id, pond_id=pond.id, fish_ids=[fish.id], **batch_params)
-
-        batch_feed = batch.get_feed()
-        assert (batch_feed is not None) == available_feed
-
-    @pytest.mark.parametrize("params", [
-        {
-            "batch_params": {"duration": 1, "cycle_id": "0"},
             "t_next_feeding": .1,
             "fish_size": 40,
         },
@@ -156,21 +120,16 @@ class TestBatch:
         fish_size = params["fish_size"]
 
         sim = Simulation()
-        feed = Feed(sim=sim, farm_id="1", name="Random", size=1)
+        feed = Feed(sim=sim, farm_id="1", brand="Random", size=1)
         pond = Pond(sim=sim, type="Portable_Pond")
         farm = Farm(sim=sim, id="1", name="Random", pond_ids=[pond.id], feed_ids=[feed.id], active=False)
         fish = Fish(sim=sim, pond_id=pond.id, type="Catfish", options={"weight": fish_size})
 
         called = {"stocked_feed": 0, "consumed_feed": 0}
-        def fake_stock_feed(self, feed, weight):
-            called["stocked_feed"] += weight
-            yield farm.env.timeout(0)
-        monkeypatch.setattr(Farm, "stock_feed", fake_stock_feed)
-
-        def fake_feed_consume(self, weight):
-                called["consumed_feed"] += weight
+        def fake_consume_feeds(self, feed_size: float, feed_weight: int, batch_weight: float, batch_id: str):
+                called["consumed_feed"] += feed_weight
                 yield feed.env.timeout(0)
-        monkeypatch.setattr(Feed, "consume", fake_feed_consume)
+        monkeypatch.setattr(Farm, "consume_feeds", fake_consume_feeds)
 
         batch = Batch(sim=sim, farm_id=farm.id, pond_id=pond.id, fish_ids=[fish.id], **batch_params)
         batch.schedules['next_feeding'] = t_next_feeding
@@ -178,7 +137,6 @@ class TestBatch:
         sim.env.run(until=t_next_feeding + 1)
 
         assert called["consumed_feed"] > 0 
-        assert called["stocked_feed"] > 0
 
     @pytest.mark.parametrize("params", [
         {
@@ -258,7 +216,7 @@ class TestBatch:
         fish_size = params["fish_size"]
 
         sim = Simulation()
-        feed = Feed(sim=sim, farm_id="1", name="Random", size=1)
+        feed = Feed(sim=sim, farm_id="1", brand="Random", size=1)
         pond = Pond(sim=sim, type="Portable_Pond")
         farm = Farm(sim=sim, id="1", name="Random", pond_ids=[pond.id], feed_ids=[feed.id], active=False)
         fish_ids = [Fish(sim=sim, pond_id=pond.id, type="Catfish", options={"weight": fish_size}).id for _ in range(count)]

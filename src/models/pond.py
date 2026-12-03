@@ -9,7 +9,7 @@ from src.models.asset import Asset
 from src.models.fish import FishModel
 from src.utils.conversion import HOURS_IN_DAY, MINUTES_IN_HOUR
 
-POND_FEED_TYPES = Literal['NATURAL_FEED', 'SUPPLIMENT_FEED', 'CANNIBALISM']
+POND_FEED_TYPES = Literal['NATURAL_FEED', 'SUPPLIMENT_FEED']
 
 POND_TYPES = Literal[
     "Earthen_Pond", 

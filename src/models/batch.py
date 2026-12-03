@@ -29,9 +29,6 @@ class BatchModel(Asset):
     def feed_size(self) -> float:
         ...
 
-    def appropriate_feed(self) -> FeedModel:
-        ...
-
     def feed_fishes(self) -> Generator:
         ...
 

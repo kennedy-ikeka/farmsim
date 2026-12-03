@@ -15,6 +15,7 @@ class FarmBusinessModel(BaseModel):
     feeding_hours: dict[int, list[int]] = Field(default={0: [7, 19]}, description="The hours for feeding fishes based on size") # at 7am and 7pm
     feed_conversion_rate: dict[int, float] = Field(default={0: 1.2}, description="The conversion of rate of the feed based on size")
     feed_floating: dict[int, bool] = Field(default={0: False}, description="The interval for medicating fishes based on size")
+    hunger_quench_rate: dict[int, float] = Field(default={0: 1}, description="The rate to quench hunger")
     max_biomass_per_m3: dict[int, int] = Field(default={0: 30}, description="Max biomax for pond based on size")
     pond_contamination_limit: dict[int, float] = Field(default={0: .5}, description="Contamination limits based on size")
     stock_increase_rate: float = Field(default=0, description="The rate at which the stocking quantity increases", ge=0, le=1) # TODO
@@ -50,6 +51,15 @@ class FarmBusinessModel(BaseModel):
                     raise ValueError(f"Not a valid feeding_hours: {t}, for weight: {k} ")
         return v
 
+    @field_validator('hunger_quench_rate')
+    def vaidate_hunger_quench_rate(cls, v: dict[int, float]):
+        for k, val in v.items():
+            if k < 0:
+                raise ValueError(f"Not a valid weight for hunger_quench_rate: {k}")
+            if 0 >= val >= 1:
+                raise ValueError(f"Not a valid hunger_quench_rate: {val}, for weight: {k}")
+        return v
+
 
 class FarmModel(Asset):
     name: str = Field(..., description="The name of the farm")
@@ -66,6 +76,12 @@ class FarmModel(Asset):
         ...
         
     def stock_feed(self, feed: FeedModel, weight: float) -> Generator:
+        ...
+
+    def get_appropriate_feeds(self, size, weight) -> list[FeedModel]:
+        ...
+
+    def consume_feeds(self, feed_size: float, feed_weight: float, batch_weight, batch_id: str) -> Generator:
         ...
 
     def get_available_pond(self, volume: float) -> PondModel:

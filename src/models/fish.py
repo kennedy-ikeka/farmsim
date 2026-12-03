@@ -27,15 +27,15 @@ FISH_SIZES = Literal[
 
 @dataclass
 class FishSize:
-    min_size: int
-    max_size: int
+    min_size: float
+    max_size: float
     feed_size: float
     daily_feeding_ratio: float
     default_price: float
 
 
 FISH_SIZE_DETAILS = {
-    "Hatched": FishSize(0, 1, .5, 0.05, 2_00),
+    "Hatched": FishSize(0.1, 1, .5, 0.05, 2_00),
     "Fry": FishSize(1, 5, .6, 0.05, 10_00),
     "Small_Fingerlin": FishSize(5, 10, .8, 0.04, 25_00),
     "Medium_Fingerlin": FishSize(10, 20, 1.2, 0.04, 40_00),

@@ -53,13 +53,13 @@ class Simulation(SimulationModel):
             if where(asset)
         ]
 
-    def add_metric(self, domain: str, asset_id: str, data: dict):
+    def add_metric(self, domain: str, farm_id: str, data: dict):
         table = self.datasets.get(domain, None)
         if not table:
             self.datasets[domain] = []
             table = self.datasets[domain]
 
-        table.append({"time": self.env.now, "id": asset_id, **data})
+        table.append({"Time": self.env.now, "Farm Id": farm_id, **data})
         self.info(f"{domain}: {data}")
 
     def spawn_farm(self, name: str, business_model = FarmBusinessModel()):
@@ -105,7 +105,7 @@ class Simulation(SimulationModel):
 
         # save each entities data collections as a single csv
         for table_name, table in self.datasets.items():
-            frame = DataFrame(table).sort_values(by="time")
+            frame = DataFrame(table).sort_values(by="Time").reset_index(names=['Id'])
             frame.to_csv(f"{path}/{table_name}.csv", index=False)
 
         assets = {
@@ -129,3 +129,4 @@ class Simulation(SimulationModel):
         months = self.get_age() // DAYS_IN_MONTHS
         years = months / MONTHS_IN_YEAR
         return (1 + self.inflation_rate * years) * price
+    

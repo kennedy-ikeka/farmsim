@@ -7,3 +7,7 @@ def load_observation(path: str, dates=[]) -> DataFrame:
         .iloc[1:]
         .reset_index(drop=True)
     )
+
+def iter_rows(df: DataFrame, size=1):
+    for i in range(size):
+        yield df.iloc[i]

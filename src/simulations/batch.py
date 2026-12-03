@@ -1,17 +1,14 @@
 import numpy as np
 import pandas as pd
-from faker import Faker
 from pydantic import Field
 
-from models.pond import PondModel
+from src.models.pond import PondModel
 from src.models.fish import FISH_SIZE_DETAILS, FishModel
 from src.models.batch import BatchModel
 from src.models.farm import FarmModel
 from src.simulations.feed import Feed
 from src.utils.conversion import to_kilo, to_gram
 from src.utils.helper import get_param
-
-faker = Faker()
 
 class Batch(BatchModel):
     farm_id: str = Field(..., description="The farm id for the batch")
@@ -43,6 +40,13 @@ class Batch(BatchModel):
         pond = self.get_pond()
         return np.median([f.containers['weight'].level for f in pond.get_fishes()]) if pond.fish_ids else 0
 
+    def get_batch_size(self):
+        weight = self.get_batch_weight()
+        for key, value in FISH_SIZE_DETAILS.items():
+            if value.max_size > weight:
+                return key
+        return list(FISH_SIZE_DETAILS.keys())[-1]
+
     def get_next_feeding_time(self):
         """Get the next time to feed the fishes based on feeding hours"""
         farm = self.get_farm()
@@ -72,15 +76,6 @@ class Batch(BatchModel):
 
         return feed_size
 
-    def get_feed(self):
-        """Get the appropriate feed in stock based on the median weight of the fishes"""
-        size = self.get_feed_size()
-        farm = self.get_farm()
-        feeds = self.sim.list_assets("Feed", lambda c: getattr(c, 'id') in farm.feed_ids)
-        for f in feeds:
-            if f.size == size:
-                return f
-
     def feed_fishes(self):
         """Feed the fishes in the pond"""
         farm = self.get_farm()
@@ -91,61 +86,23 @@ class Batch(BatchModel):
             yield self.env.timeout(self.schedules["next_feeding"])
 
             # Get the feed to be consumed by each fish
-            total_feed = sum([f.get_hunger_weight() for f in pond.get_fishes()])
-            if total_feed == 0:
+            hunger_quench_rate: float = get_param(farm.business_model.hunger_quench_rate, self.get_batch_weight()) 
+            feed_weight = sum([f.get_hunger_weight() for f in pond.get_fishes()]) * hunger_quench_rate
+            if feed_weight == 0:
                 continue
 
             # select the appropriate feed
-            feed = self.get_feed()
-            if feed == None:
-                # buy feed
-                self.info(f'Appropriate feed not found')
-                feed_size = self.get_feed_size()
-
-                weight = self.get_batch_weight()
-                rate: float = get_param(farm.business_model.feed_conversion_rate, weight)
-                floats: bool = get_param(farm.business_model.feed_floating, weight)  
-                id = len(farm.feed_ids)
-                feed = Feed(
-                    sim=self.sim, 
-                    name=faker.name(), 
-                    farm_id=self.farm_id,
-                    size=feed_size, 
-                    rate=rate, 
-                    floats=floats,
-                    id=str(id)
-                )            
-
-            # Should refill feed?
-            remaining_feed = feed.get_quantity()
-            purchase_feed = to_gram(np.max([to_kilo(total_feed), 1])) # buy atleast 1 kilo of feed
-
-            if remaining_feed < total_feed:
-                self.info(f'Feed not enough to for fishes')
-                yield self.sim.env.process(farm.stock_feed(feed=feed, weight=purchase_feed))
-
-
-            # Update the feed stock
-            self.info(f'Taking feed of weight: {total_feed}')
-            yield self.sim.env.process(feed.consume(total_feed))
-
+            yield self.env.process(farm.consume_feeds(self.get_feed_size(), feed_weight, self.get_batch_weight(), self.id))
+            
             # Feed fishes and update their hunger
             self.info(f'Pour feed into pond')
-            yield pond.containers['SUPPLIMENT_FEED'].put(total_feed)
+            yield pond.containers['SUPPLIMENT_FEED'].put(feed_weight)
 
+            self.info(f'Fishes hunt rush')
+            yield self.env.all_of([self.env.process(f.hunt_feed('SUPPLIMENT_FEED')) for f in pond.get_fishes()]) 
+            
             # Update the next feed time
             self.schedules["next_feeding"] = self.get_next_feeding_time()
-
-            # Log feeding data
-            self.sim.add_metric("fish-feeding", self.farm_id, {
-                'time': self.env.now,
-                'feed': feed.tag,
-                'total_feed': total_feed,
-                'fcr': feed.rate,
-                'size': feed.size,
-                'batch_id': self.id,
-                'cycle_id': self.cycle_id
-            })
 
     def maintain_pond(self, issolated=False):
         """Keep the pond healthy and secure for the fishes"""
@@ -164,7 +121,6 @@ class Batch(BatchModel):
             yield self.env.timeout(1)
 
     def remove_mortalities(self):
-        yield self.env.timeout(0)
         dead_fishes: list[FishModel] = self.sim.list_assets('Fish', lambda x: (getattr(x, 'id') in self.fish_ids) and (getattr(x, 'active') == False))
         dead_counts = {}
         for f in dead_fishes:
@@ -172,14 +128,19 @@ class Batch(BatchModel):
 
         for k, v in dead_counts.items():
             # Log sampling data
-            self.sim.add_metric("fish-mortality", self.farm_id, {
-                'category': k,
-                'count': v,
-                'batch_id': self.id,
+            self.sim.add_metric("Mortalities", self.farm_id, {
+                'Category': k,
+                'Count': v,
+                'Batch Id': self.id,
             })
 
         dead_ids = [f.id for f in dead_fishes]
         self.fish_ids = [id for id in self.fish_ids if id not in dead_ids]
+
+        pond = self.get_pond()
+        pond.fish_ids = self.fish_ids
+        
+        yield self.env.timeout(0)
 
     def expire(self, issolated=False):
         while self.active or issolated:
@@ -200,12 +161,13 @@ class Batch(BatchModel):
             # get the mean and std of the sample weights
             weights = pd.Series([s.containers['weight'].level for s in sample])
             summary = weights.describe()
+            summary.index = summary.index.str.capitalize()
 
             # Log sampling data
-            self.sim.add_metric("fish-sampling", self.farm_id, {
+            self.sim.add_metric("Samples", self.farm_id, {
                 **summary,
-                'batch_id': self.id,
-                'total': weights.sum()
+                'Batch Id': self.id,
+                'Sample Weight (g)': weights.sum()
             })
 
             # Wait till next sampling time

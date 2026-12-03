@@ -1,15 +1,19 @@
 from pydantic import Field
 from simpy import Container
 from typing_extensions import Literal
+from faker import Faker
 
+from src.simulations.feed import Feed
 from src.models.fish import FISH_SIZE_DETAILS, FISH_SIZES
 from src.models.feed import FeedModel
 from src.simulations.pond import Pond
 from src.models.pond import PondModel
 from src.models.farm import FarmModel
 from src.simulations.cycle import Cycle
-from src.utils.conversion import to_kilo
+from src.utils.conversion import to_gram, to_kilo
 from src.utils.helper import get_param
+
+faker = Faker()
 
 class Farm(FarmModel):
     def model_post_init(self, __context):
@@ -21,7 +25,7 @@ class Farm(FarmModel):
         self.containers['money'] = Container(self.env, init=self.business_model.capital) # in kobo
         self.processes['existence'] = self.env.process(self.exist())
 
-    def transact(self, action: Literal["credit", "debit"], amount: int, item: str, entity_tag: str, quantity=1.0):
+    def transact(self, action: Literal["credit", "debit"], amount: int, entity: str, entity_id: str, quantity=1.0):
         """Spend money from the circle"""
         yield self.env.timeout(0.1)    
             
@@ -30,14 +34,13 @@ class Farm(FarmModel):
         else:
             yield self.containers['money'].put(amount)
 
-        self.sim.add_metric("transactions", self.id, {
-            'time': self.env.now,
-            'action': action,
-            'amount': amount,
-            'item': item,
-            'quantity': quantity,
-            'entity': entity_tag,
-            'balance': self.containers['money'].level
+        self.sim.add_metric("Transactions", self.id, {
+            'Action': action,
+            'Amount': amount,
+            'Quantity': quantity,
+            'Entity': entity,
+            'Entity Id': entity_id,
+            'Balance': self.containers['money'].level
         })
 
     def feed_exists(self, size):
@@ -54,20 +57,68 @@ class Farm(FarmModel):
 
         # Calculate the cost of the feed and pay for it
         feed_cost = feed.get_cost(weight)
-        yield self.env.process(self.transact("debit", feed_cost, "feed", self.tag, weight))
+        yield self.env.process(self.transact("debit", feed_cost, "feed", feed.id, weight))
 
-        feed.refill(weight)
-        feeds = self.sim.list_assets("Feed", lambda c: getattr(c, 'id') in self.feed_ids)
-        in_stock = list(filter(lambda x: x.tag == feed.tag, feeds))
-        if not len(in_stock):
-            self.feed_ids.append(feed.id)
+        yield feed.containers['weight'].put(weight)
+        self.feed_ids.append(feed.id)
         
-        self.sim.add_metric("feed-stocks", self.id, {
-            'size': feed.size,
-            'name': feed.name,
-            'weight': weight,
-            'cost': feed_cost
+        self.sim.add_metric("Feeds", self.id, {
+            'Size': feed.size,
+            'Brand': feed.brand,
+            'Weight (g)': weight,
+            'Price': feed_cost
         })
+
+    def consume_feeds(self, feed_size: float, feed_weight: int, batch_weight: float, batch_id: str):
+        appropriate_feeds: list[Feed] = self.sim.list_assets(
+            "Feed", 
+            lambda c: (getattr(c, 'id') in self.feed_ids) 
+            and  c.active 
+            and c.containers['weight'].level > 0
+            and c.size == feed_size
+        )
+
+        remaining_feed_weight = sum([f.containers['weight'].level for f in appropriate_feeds])
+        if remaining_feed_weight < feed_weight:
+            rate: float = get_param(self.business_model.feed_conversion_rate, batch_weight)
+            floats: bool = get_param(self.business_model.feed_floating, batch_weight) 
+            feed = Feed(
+                sim=self.sim, 
+                brand=faker.company(), 
+                farm_id=self.id,
+                size=feed_size, 
+                rate=rate, 
+                floats=floats,
+                id=str(len(self.feed_ids))
+            )               
+
+            appropriate_feeds.append(feed)
+            needed_feed = feed_weight - remaining_feed_weight
+            purchase_feed = int(max([needed_feed, to_gram(1)])) # buy atleast 1 kilo of feed
+            yield self.sim.env.process(self.stock_feed(feed=feed, weight=purchase_feed))
+
+        # Update the feed stock
+        self.info(f'Taking feed of weight: {feed_weight}')
+
+        counter = 0 # Initialize counter
+        for feed in appropriate_feeds:
+            if counter == feed_weight:
+                break
+
+            feed_level = feed.containers['weight'].level
+            take = feed_weight if feed_level >= feed_weight else feed_level
+            if take > 0:
+                yield feed.containers['weight'].get(take)
+                self.info(f"Took {take} from stock {feed.tag}")
+                counter += take
+                feed_weight -= int(take)
+
+                # Log feeding data
+                self.sim.add_metric("Feedings", self.id, {
+                    'Feed Id': feed.id,
+                    'Feed Weight (g)': take,
+                    'Batch Id': batch_id,
+                })
 
     def get_available_pond(self, volume):
         ponds: list[PondModel] = []
