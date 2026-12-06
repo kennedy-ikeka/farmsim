@@ -26,9 +26,7 @@ class Farm(FarmModel):
         self.processes['existence'] = self.env.process(self.exist())
 
     def transact(self, action: Literal["credit", "debit"], amount: int, entity: str, entity_id: str, quantity=1.0):
-        """Spend money from the circle"""
-        yield self.env.timeout(0.1)    
-            
+        """Spend money from the circle"""            
         if action == "debit":
             yield self.containers['money'].get(amount)
         else:
@@ -193,15 +191,16 @@ class Farm(FarmModel):
             stock = self.business_model.stocks[0]
             active_stock_cycles = [c for c in active_cycles if c.stock.id == stock.id]
 
-            if len(active_stock_cycles) and stock.gap == 0:
+            t_next_cycle = stock.gap if stock.gap is not None else stock.duration
+            if len(active_stock_cycles) and t_next_cycle == 0:
                 last_stock_cycle = active_stock_cycles[-1]
-                wait = stock.duration - last_stock_cycle.get_age() 
+                wait = (stock.duration - last_stock_cycle.get_age()) + 1 
                 wait = wait if wait > 0 else 1
                 yield self.env.timeout(wait)
                 continue
 
             # initiate the cycle
-            id = len(self.cycle_ids) + 1
+            id = len(self.cycle_ids)
             cycle = Cycle(sim=self.sim,farm_id=self.id, stock=stock, id=str(id), verbose=3)
             self.cycle_ids.append(cycle.id)
 
@@ -209,7 +208,6 @@ class Farm(FarmModel):
             self.business_model.stocks = self.business_model.stocks[1:] + self.business_model.stocks[:1]
 
             # set the next time for next cycle to start
-            t_next_cycle = stock.gap if stock.gap is not None else stock.duration
             yield self.env.timeout(t_next_cycle)    
 
     def exist(self):

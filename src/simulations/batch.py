@@ -110,7 +110,7 @@ class Batch(BatchModel):
         pond = self.get_pond()
 
         while self.active or issolated:
-            contamination_rate = 1 - (pond.containers['health'].level/pond.containers['health'].capacity)
+            contamination_rate = 1 - pond.containers['health'].level/pond.containers['health'].capacity
             pond_contamination_limit: float = get_param(farm.business_model.pond_contamination_limit, self.get_batch_weight()) 
             dirty = contamination_rate >= pond_contamination_limit
             if dirty:

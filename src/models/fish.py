@@ -36,14 +36,14 @@ class FishSize:
 
 FISH_SIZE_DETAILS = {
     "Hatched": FishSize(0.1, 1, .5, 0.05, 2_00),
-    "Fry": FishSize(1, 5, .6, 0.05, 10_00),
+    "Fry": FishSize(1, 5, .6, 0.045, 10_00),
     "Small_Fingerlin": FishSize(5, 10, .8, 0.04, 25_00),
     "Medium_Fingerlin": FishSize(10, 20, 1.2, 0.04, 40_00),
-    "Large_Fingerlin": FishSize(20, 50, 1.5, 0.04, 70_00),
+    "Large_Fingerlin": FishSize(20, 50, 1.5, 0.035, 70_00),
     "Juveniles": FishSize(50, 100, 2, 0.03, 150_00),
-    "Small_Table": FishSize(100, 250, 3, 0.02, 550_00),
+    "Small_Table": FishSize(100, 250, 3, 0.025, 550_00),
     "Medium_Table": FishSize(250, 500, 4, 0.02, 1200_00),
-    "Large_Table": FishSize(500, 1000, 5, 0.02, 2400_00),
+    "Large_Table": FishSize(500, 1000, 5, 0.015, 2400_00),
     "Jumbo": FishSize(1000, 2000, 6, 0.01, 4500_00),
 }
 

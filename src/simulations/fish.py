@@ -105,14 +105,15 @@ class Fish(FishModel):
             yield self.env.timeout(t_hunt)
             self.info(f"Hunting for food in the pond")     
 
-            pond = self.get_pond()
-            if pond.containers['NATURAL_FEED'].level > 0:
-                yield self.env.process(self.hunt_feed('NATURAL_FEED'))
-
-            yield self.env.process(self.cannibalize())                
+            yield self.env.process(self.hunt_feed('NATURAL_FEED'))            
+            yield self.env.process(self.hunt_fish())                
 
     def hunt_feed(self, feed_type: POND_FEED_TYPES):
         pond = self.get_pond()
+        if pond.containers[feed_type].level <= EPS:
+           yield self.env.timeout(0)
+           return
+
         feeding_rank = self.get_feeding_rank()   
         pond_feed = pond.containers[feed_type]
 
@@ -129,29 +130,38 @@ class Fish(FishModel):
         self.info(f"Caught {feed_type} weighing {feed_weight}")
         yield self.env.process(self.eat(feed_weight=feed_weight, fcr=1)) # Eat
 
-    def cannibalize(self):
-        pond = self.get_pond()
-
-        # get a random fish that can quench hunger
+    def hunt_fish(self):
         hunger_weight = self.get_hunger_weight()
         if hunger_weight == 0:
             yield self.env.timeout(0)
             return
-        
-        fishes: list[Fish] = self.sim.list_assets('Fish', lambda x: (getattr(x, 'id') in pond.fish_ids) and getattr(x, 'id') != self.id)
-        can_eat = [f.id for f in fishes if f.containers['weight'].level <= hunger_weight]
+                
+        pond = self.get_pond()
+        dead_fishes: list[FishModel] = self.sim.list_assets('Fish', lambda x: (getattr(x, 'id') in pond.fish_ids) and (getattr(x, 'active') == False))
+        can_eat = [f.id for f in dead_fishes]
         if len(can_eat) == 0:
-            yield self.env.timeout(0)
-            return
-        
-        # eat and terminate fish
+            fishes: list[Fish] = self.sim.list_assets('Fish', lambda x: (getattr(x, 'id') in pond.fish_ids) and getattr(x, 'id') != self.id)
+            can_eat = [f.id for f in fishes if f.containers['weight'].level <= hunger_weight or f.containers['health'].level < self.containers['health'].level] # Can only eat smaller or weaker fishes
+            if len(can_eat) == 0:
+                yield self.env.timeout(0)
+                return
+
         to_eat = self.rng.choice(can_eat)
         fish: Fish = self.sim.get_asset('Fish', to_eat)
-        feed_weight = fish.containers['weight'].level
+        fish_weight = fish.containers['weight'].level
 
-        self.info(f"Caught fish weighing {feed_weight}")
-        yield self.env.process(self.eat(feed_weight=feed_weight, fcr=1)) # Eat
-        yield self.env.process(fish.terminate('CANNIBALISM'))
+        yield fish.containers['weight'].get(hunger_weight)
+        self.info(f"Caught dead fish weighing {fish_weight}")
+        yield self.env.process(self.eat(feed_weight=hunger_weight, fcr=1)) # Eat
+
+        if fish.active:
+            impact = hunger_weight/fish_weight
+            if impact >= 0.5:
+                yield self.env.process(fish.terminate('CANNIBALISM'))
+                return
+
+            health_reduction = fish.containers['health'].level * impact
+            yield fish.containers['health'].get(health_reduction)
 
     def excrete(self, excrete_weight):
         """Excrete waste"""
@@ -171,11 +181,12 @@ class Fish(FishModel):
         self.info(f"Lost weight by ({(weight_lost * 100)/self.containers['weight'].level:.2f}% )")
 
         pond = self.get_pond()
-        contamination_rate = (to_kilo(can_waste) ** (1/3)) / pond.volume
+        contamination_rate = to_kilo(can_waste) / pond.volume
         health_lost = pond.containers['health'].level * contamination_rate
-        if health_lost > 0:
-            pond.containers['health'].get(health_lost)
-        
+        if health_lost > EPS:
+            yield pond.containers['health'].get(health_lost)
+            # print(self.env.now, self.id, health_lost, pond.containers['health'].level, contamination_rate)
+    
     def digest(self, issolated=False):
         """Release excrements after eating"""
         while self.active or issolated:

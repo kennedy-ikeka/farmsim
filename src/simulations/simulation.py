@@ -3,17 +3,19 @@ from typing import Callable, Optional
 from pydantic import Field
 from pandas import DataFrame, read_csv
 import json
+from simpy.core import Environment
 
-from models.asset import Asset
-from simulations.batch import Batch
-from simulations.cycle import Cycle
-from simulations.feed import Feed
-from simulations.fish import Fish
-from simulations.pond import Pond
+from src.models.stock import Phase, Stock
+from src.models.asset import Asset
+from src.simulations.batch import Batch
+from src.simulations.cycle import Cycle
+from src.simulations.feed import Feed
+from src.simulations.fish import Fish
+from src.simulations.pond import Pond
 from src.models.farm import FarmBusinessModel
 from src.models.simulation import SimulationModel
 from src.simulations.farm import Farm
-from utils.conversion import DAYS_IN_MONTHS, HOURS_IN_DAY, MONTHS_IN_YEAR
+from src.utils.conversion import DAYS_IN_MONTHS, HOURS_IN_DAY, MONTHS_IN_YEAR
 
 ASSET_TYPES: dict[str, type[Asset]] = {
     cls.__name__: cls 
@@ -25,6 +27,9 @@ class Simulation(SimulationModel):
 
     def model_post_init(self, __context) -> None:
         super().model_post_init(__context)
+        self.initialize()
+
+    def initialize(self):
         for name, business_model in self.business_models.items():
             self.spawn_farm(name, business_model)
 
@@ -88,7 +93,20 @@ class Simulation(SimulationModel):
 
             # Load config
             for k, v in settings['config'].items():
-                setattr(self, k, v)
+                if k != 'business_models':
+                    setattr(self, k, v)
+                else:
+                    for name, model in v.items():
+                        business = FarmBusinessModel(**model)
+                        stocks = []
+                        for s in model['stocks']:
+                            phases = [Phase(**p) for p in s['phases']]
+                            stock = Stock(**{**s, 'phases': phases})
+                            stocks.append(stock)
+                            
+                        self.business_models[name] = business
+                        self.business_models[name].stocks = stocks
+
 
             # Load assets
             for k, v in settings['assets'].items():
@@ -129,4 +147,17 @@ class Simulation(SimulationModel):
         months = self.get_age() // DAYS_IN_MONTHS
         years = months / MONTHS_IN_YEAR
         return (1 + self.inflation_rate * years) * price
-    
+
+    def rerun(self, seed: Optional[int] = None, until: Optional[int] = None):
+        self.seed = self.seed if seed is None else seed
+        duration = self.env.now if until is None else until
+
+        self.processes.clear()
+        self.datasets.clear()
+        self.assets.clear()
+
+        self.env = Environment()
+        self.info(f"Rerunning simulation with seed: {self.seed}")
+        self.initialize()
+        self.run(until=duration)
+

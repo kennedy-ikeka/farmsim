@@ -38,3 +38,6 @@ class SimulationModel(Entity):
 
     def inflated_price(self, price: float) -> float:
         ...
+
+    def rerun(self, seed: Optional[int] = None):
+        ...

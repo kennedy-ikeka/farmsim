@@ -21,7 +21,9 @@ class Cycle(CycleModel):
         return self.sim.get_asset("Farm", self.farm_id)
 
     def get_fishes(self) -> list[FishModel]:
-        return self.sim.list_assets("Fish", lambda x: x.id in self.fish_ids)
+        fishes: list[FishModel] = self.sim.list_assets("Fish", lambda x: x.id in self.fish_ids and x.active == True)
+        self.fish_ids = [f.id for f in fishes]
+        return fishes
 
     def get_batches(self) -> list[list[BatchModel]]:
         return [
@@ -107,7 +109,6 @@ class Cycle(CycleModel):
 
         # Create the fishes and stock them in the pond
         deviation = fish_size * self.stock.std
-        print(deviation)
         for _ in range(num_fishes):            
             weight = min([max([self.rng.normal(fish_size, deviation), fish_details.min_size]), fish_details.max_size])
             fish = Fish(
@@ -129,16 +130,15 @@ class Cycle(CycleModel):
 
     def harvest_fishes(self, fraction = 1.0):
         """Harvest and sell the fishes to a buyer"""
-        yield self.env.timeout(0)
 
         c_fishes = self.get_fishes()
         fishes = sorted(c_fishes, key=lambda f: f.containers['weight'].level)
         num_harvest = int(fraction * len(c_fishes))
-        to_harvest = fishes[:num_harvest]
-
-        if len(to_harvest) == 0:
+        if num_harvest == 0:
+            yield self.env.timeout(0)
             return
 
+        to_harvest = fishes[:num_harvest]
         total_weight = sum(f.containers['weight'].level for f in to_harvest)
         total_price = to_naira(self.sim.inflated_price(COST_PER_KILO) * to_kilo(total_weight))
         total_price_kobo = to_kobo(total_price)
@@ -168,7 +168,6 @@ class Cycle(CycleModel):
 
     def terminate(self):
         self.info("Terminating cycle")
-        yield self.env.process(self.harvest_fishes())
         self.active = False
 
         batches = self.get_batches()
