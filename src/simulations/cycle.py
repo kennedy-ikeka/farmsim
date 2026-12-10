@@ -110,7 +110,7 @@ class Cycle(CycleModel):
         # Create the fishes and stock them in the pond
         deviation = fish_size * self.stock.std
         for _ in range(num_fishes):            
-            weight = min([max([self.rng.normal(fish_size, deviation), fish_details.min_size]), fish_details.max_size])
+            weight = min([max([self.sim.rng.normal(fish_size, deviation), fish_details.min_size]), fish_details.max_size])
             fish = Fish(
                 sim=self.sim,
                 pond_id=farm.stocking_pond_id, 

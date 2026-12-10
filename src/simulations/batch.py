@@ -12,6 +12,7 @@ from src.utils.helper import get_param
 
 class Batch(BatchModel):
     farm_id: str = Field(..., description="The farm id for the batch")
+    data: list = Field(default_factory=list, description="The data collected for the batch")
 
     def model_post_init(self, __context) -> None:
         super().model_post_init(__context)
@@ -87,7 +88,10 @@ class Batch(BatchModel):
 
             # Get the feed to be consumed by each fish
             hunger_quench_rate: float = get_param(farm.business_model.hunger_quench_rate, self.get_batch_weight()) 
-            feed_weight = sum([f.get_hunger_weight() for f in pond.get_fishes()]) * hunger_quench_rate
+            total_hunger = sum([f.get_hunger_weight() for f in pond.get_fishes()])
+            # mean_hunger = total_hunger / len(pond.get_fishes()) if pond.get_fishes() else 0
+            # self.data.append({"time": self.env.now, "mean_hunger": mean_hunger, "num_fishes": len(pond.get_fishes()), "total_hunger": total_hunger, "hunger_quench_rate": hunger_quench_rate, 'batch_id': self.id, 'pond_id': pond.id, 'farm_id': farm.id})
+            feed_weight = total_hunger * hunger_quench_rate
             if feed_weight == 0:
                 continue
 
@@ -155,7 +159,7 @@ class Batch(BatchModel):
         while self.active or issolated:
             # collect random sample
             sampling_size: int = get_param(farm.business_model.sampling_size, self.get_batch_weight())
-            sample_ids = self.rng.choice(self.fish_ids, sampling_size)
+            sample_ids = self.sim.rng.choice(self.fish_ids, sampling_size)
             sample = self.sim.list_assets('Fish', lambda f: getattr(f, 'id') in sample_ids)
 
             # get the mean and std of the sample weights

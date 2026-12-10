@@ -8,6 +8,7 @@ from src.models.animal import MORTALITY_TYPES
 from src.models.fish import FishModel, FISH_SIZE_DETAILS
 from src.models.pond import POND_FEED_TYPES, PondModel
 from src.utils.conversion import EPS, to_kilo
+from utils.helper import get_param
 
 feeding_logs = []
 
@@ -16,7 +17,7 @@ class Fish(FishModel):
 
     def model_post_init(self, __context):
         super().model_post_init(__context)
-        self.containers["weight"] = Container(self.env, init=self.options.get('weight', self.rng.integers(0, 2000)))
+        self.containers["weight"] = Container(self.env, init=self.options.get('weight', self.sim.rng.integers(0, 2000)))
         self.containers["stomach"] = Container(self.env, capacity=100, init=self.options.get('stomach', 100))
         self.containers["health"] = Container(self.env, capacity=100, init=self.options.get('health', 100))
 
@@ -31,14 +32,15 @@ class Fish(FishModel):
 
     def set_stomach_weight(self):
         all_sizes = list(FISH_SIZE_DETAILS.values())
-        daily_feeding_ratio = all_sizes[-1].daily_feeding_ratio
+        feeding_ratio = all_sizes[-1].feeding_ratio
+        # feeding_hours: list = get_param(farm.business_model.feeding_hours, self.get_batch_weight()) 
 
         for fish_size in all_sizes:
             if fish_size.min_size <= self.containers['weight'].level < fish_size.max_size:
-                daily_feeding_ratio = fish_size.daily_feeding_ratio
+                feeding_ratio = fish_size.feeding_ratio
                 break
 
-        self._stomach_weight = daily_feeding_ratio * self.containers['weight'].level
+        self._stomach_weight = feeding_ratio * self.containers['weight'].level
 
     def get_hunger_rate(self):
         """Get the stomach level of the fish"""
@@ -101,11 +103,11 @@ class Fish(FishModel):
     def hunt(self, issolated=False):
         """Hunt for food in the pond"""
         while self.active or issolated:
-            t_hunt = self.rng.exponential(1/4)
+            t_hunt = self.sim.rng.exponential(1/4)
             yield self.env.timeout(t_hunt)
             self.info(f"Hunting for food in the pond")     
 
-            yield self.env.process(self.hunt_feed('NATURAL_FEED'))            
+            # yield self.env.process(self.hunt_feed('NATURAL_FEED'))            
             yield self.env.process(self.hunt_fish())                
 
     def hunt_feed(self, feed_type: POND_FEED_TYPES):
@@ -116,8 +118,9 @@ class Fish(FishModel):
 
         feeding_rank = self.get_feeding_rank()   
         pond_feed = pond.containers[feed_type]
+        allowed_feed_weight = feeding_rank * pond_feed.level
 
-        feed_weight = min(pond_feed.level * feeding_rank, self.get_hunger_weight())
+        feed_weight = min(allowed_feed_weight, self.get_hunger_weight())
         feed_weight = min([pond_feed.level, feed_weight]) # Can only eat as much as it is hungry
 
         if feed_weight <= EPS:
@@ -146,7 +149,7 @@ class Fish(FishModel):
                 yield self.env.timeout(0)
                 return
 
-        to_eat = self.rng.choice(can_eat)
+        to_eat = self.sim.rng.choice(can_eat)
         fish: Fish = self.sim.get_asset('Fish', to_eat)
         fish_weight = fish.containers['weight'].level
 
@@ -176,7 +179,7 @@ class Fish(FishModel):
         yield self.containers['stomach'].get(excrete_level) # become hungrier
         self.info(f"Excreted, gained {((excrete_level * 100)/self.containers['stomach'].capacity):.2f}% of hunger")
 
-        weight_lost = can_waste * excrete_rate * 0.01
+        weight_lost = can_waste * excrete_rate * 0.001
         yield self.containers['weight'].get(weight_lost) # Lose weight
         self.info(f"Lost weight by ({(weight_lost * 100)/self.containers['weight'].level:.2f}% )")
 
@@ -185,15 +188,14 @@ class Fish(FishModel):
         health_lost = pond.containers['health'].level * contamination_rate
         if health_lost > EPS:
             yield pond.containers['health'].get(health_lost)
-            # print(self.env.now, self.id, health_lost, pond.containers['health'].level, contamination_rate)
     
     def digest(self, issolated=False):
         """Release excrements after eating"""
         while self.active or issolated:
-            t_excrete = self.rng.exponential(1/12)
+            t_excrete = self.sim.rng.exponential(1/12)
             yield self.env.timeout(t_excrete)
 
-            digestion_rate = self.rng.uniform(0.5, .8)
+            digestion_rate = self.sim.rng.uniform(0.5, .8)
             waste_weight = self.get_waste_weight() 
             excrete_weight = waste_weight * digestion_rate
 
@@ -227,7 +229,7 @@ class Fish(FishModel):
     
     def health_check(self, issolated=False):        
         while self.active:
-            t_health = self.rng.exponential(1)
+            t_health = self.sim.rng.exponential(1)
             yield self.env.timeout(t_health)
             health = round(self.containers['health'].level, 5)
             pond_effect = self.pond_health_effect()

@@ -1,10 +1,13 @@
 import os
-from typing import Callable, Optional
+from typing import Callable, Optional, get_args
 from pydantic import Field
 from pandas import DataFrame, read_csv
+from numpy import random
 import json
 from simpy.core import Environment
 
+from src.models.feed_types import FEED_SIZES
+from src.models.business import BusinessModel, FarmBusinessModel, FeedBusinessModel
 from src.models.stock import Phase, Stock
 from src.models.asset import Asset
 from src.simulations.batch import Batch
@@ -12,7 +15,6 @@ from src.simulations.cycle import Cycle
 from src.simulations.feed import Feed
 from src.simulations.fish import Fish
 from src.simulations.pond import Pond
-from src.models.farm import FarmBusinessModel
 from src.models.simulation import SimulationModel
 from src.simulations.farm import Farm
 from src.utils.conversion import DAYS_IN_MONTHS, HOURS_IN_DAY, MONTHS_IN_YEAR
@@ -23,15 +25,18 @@ ASSET_TYPES: dict[str, type[Asset]] = {
 }
 
 class Simulation(SimulationModel):
-    business_models: dict[str, FarmBusinessModel] = Field(default_factory=dict, description="The business models of the farms")
+    businesses: BusinessModel = Field(default_factory=lambda: BusinessModel(), description="The business models in the simulation")
 
     def model_post_init(self, __context) -> None:
         super().model_post_init(__context)
         self.initialize()
 
     def initialize(self):
-        for name, business_model in self.business_models.items():
-            self.spawn_farm(name, business_model)
+        for name, business_model in self.businesses.farmers.items():
+            self.spawn_farmer(name, business_model)
+
+        for name, business_model in self.businesses.feeders.items():
+            self.spawn_feeder(name, business_model)
 
         self.processes["existence"] = self.env.process(self.exist())
 
@@ -67,11 +72,15 @@ class Simulation(SimulationModel):
         table.append({"Time": self.env.now, "Farm Id": farm_id, **data})
         self.info(f"{domain}: {data}")
 
-    def spawn_farm(self, name: str, business_model = FarmBusinessModel()):
-        self.info("Spawning Farm")
-        id = len(self.business_models.items())
+    def spawn_farmer(self, name: str, business_model = FarmBusinessModel()):
+        self.info("Spawning Farm business")
+        id = len(self.businesses.farmers.items())
         Farm(sim=self, id=str(id), name=name, business_model=business_model)
-        self.business_models[name] = business_model
+
+    def spawn_feeder(self, name: str, business_model = FeedBusinessModel()):
+        self.info("Spawning Feed business")
+        business_model.generate_feeds(self.rng.integers(0, 9) * .001)
+        self.businesses.feeders[name] = business_model
 
     def load(self, path: str):
         exists = os.path.isdir(path)
@@ -104,8 +113,8 @@ class Simulation(SimulationModel):
                             stock = Stock(**{**s, 'phases': phases})
                             stocks.append(stock)
                             
-                        self.business_models[name] = business
-                        self.business_models[name].stocks = stocks
+                        self.businesses.farmers[name] = business
+                        self.businesses.farmers[name].stocks = stocks
 
 
             # Load assets

@@ -8,14 +8,8 @@ from src.models.simulation import SimulationModel
 class Asset(Entity):
     sim: SimulationModel = Field(default_factory=lambda: SimulationModel(), description="The simulation object")
 
-    @computed_field
-    @property
-    def rng(self) -> np.random.Generator:
-        return self._rng
-
     def model_post_init(self, __context):
         super().model_post_init(__context)
-        self._rng = np.random.default_rng(self.sim.seed)
         self.env = self.sim.env
         self.plug_in()
 

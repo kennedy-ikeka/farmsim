@@ -39,6 +39,7 @@ class Entity(Simlog):
     start_time: SimTime = Field(default=0, description="The time entity was initialized")
     stop_time: SimTime = Field(default=0, description="The time entity was terminated")
 
+
     @computed_field
     @property
     def contents(self) -> dict:

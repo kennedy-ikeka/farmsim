@@ -1,10 +1,11 @@
-from pydantic import Field
 from simpy import Container
 from typing_extensions import Literal
 from faker import Faker
+from numpy import ceil
 
 from src.simulations.feed import Feed
 from src.models.fish import FISH_SIZE_DETAILS, FISH_SIZES
+from src.models.feed_types import FEED_SIZES
 from src.models.feed import FeedModel
 from src.simulations.pond import Pond
 from src.models.pond import PondModel
@@ -67,7 +68,7 @@ class Farm(FarmModel):
             'Price': feed_cost
         })
 
-    def consume_feeds(self, feed_size: float, feed_weight: int, batch_weight: float, batch_id: str):
+    def consume_feeds(self, feed_size: FEED_SIZES, feed_weight: int, batch_weight: float, batch_id: str):
         appropriate_feeds: list[Feed] = self.sim.list_assets(
             "Feed", 
             lambda c: (getattr(c, 'id') in self.feed_ids) 
@@ -80,6 +81,7 @@ class Farm(FarmModel):
         if remaining_feed_weight < feed_weight:
             rate: float = get_param(self.business_model.feed_conversion_rate, batch_weight)
             floats: bool = get_param(self.business_model.feed_floating, batch_weight) 
+
             feed = Feed(
                 sim=self.sim, 
                 brand=faker.company(), 
@@ -92,7 +94,7 @@ class Farm(FarmModel):
 
             appropriate_feeds.append(feed)
             needed_feed = feed_weight - remaining_feed_weight
-            purchase_feed = int(max([needed_feed, to_gram(1)])) # buy atleast 1 kilo of feed
+            purchase_feed = to_gram(ceil(to_kilo(needed_feed))) # buy in kilos
             yield self.sim.env.process(self.stock_feed(feed=feed, weight=purchase_feed))
 
         # Update the feed stock

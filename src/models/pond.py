@@ -61,7 +61,7 @@ class PondModel(Asset):
     @computed_field
     @property
     def drain_speed(self) -> float:
-        return self.rng.integers(30, 40) / MINUTES_IN_HOUR / HOURS_IN_DAY  # drain speed in days
+        return self.sim.rng.integers(30, 40) / MINUTES_IN_HOUR / HOURS_IN_DAY  # drain speed in days
 
     def get_fishes(self) -> list[FishModel]:
         ...

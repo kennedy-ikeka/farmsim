@@ -1,10 +1,11 @@
 from datetime import datetime
 from typing import Callable, Generator, Optional
+from numpy import random
 
-from pydantic import Field
+from pydantic import BaseModel, Field, computed_field
 
 from src.models.entity import Entity
-from utils.config import DATA_DIR
+from src.utils.config import DATA_DIR
 
 class SimulationModel(Entity):
     assets: dict[str, dict] = Field(default_factory=dict, description="The simulation assets")
@@ -14,6 +15,15 @@ class SimulationModel(Entity):
     out_dir: str = Field(default=DATA_DIR, description="The directory to store dataset")
     checkpoint_interval: int = Field(default=1, description="Optional parameters")
     inflation_rate: float = Field(default=0.2, description="The rate of inflation in the simulation", gt=0, lt=1)
+
+    @computed_field
+    @property
+    def rng(self) -> random.Generator:
+        return self._rng
+
+    def model_post_init(self, __context):
+        super().model_post_init(__context)
+        self._rng = random.default_rng(self.seed)
 
     def load(self, path: str):
         ...

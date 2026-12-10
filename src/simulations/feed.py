@@ -11,14 +11,22 @@ class Feed(FeedModel):
         self.containers['weight'] = Container(self.env, init=self.options.get('weight', 0))
         self.processes['existence'] = self.env.process(self.exist())    
 
-    def get_cost(self, weight: int):
+    def get_cost(self, weight: int) -> int:
         """Get the cost of weight of feed"""
 
         # Floatable feed are more expensive
         sink_rate = .8 if not self.floats else 1
 
+        # Get the size effect, the bigger the size the less expensive the feed due to the lower cost of production
+        size_effect = 7/float(self.size)
+
+        # Get the conversion rate effect, the higher the conversion rate the less expensive the feed due to the higher cost of production
+        conversion_effect = 1.5/self.rate
+
+        grade_effect = 1 if self.grade == 'High' else .8 if self.grade == 'Medium' else 0.5
+
         # Get the cost of a gram of the feed
-        gram_rate = (self.rate/self.size) * sink_rate * 10
+        gram_rate = sink_rate * size_effect * conversion_effect * grade_effect
 
         # Get the cost
         cost = self.sim.inflated_price(gram_rate * weight)
