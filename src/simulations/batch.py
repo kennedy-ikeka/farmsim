@@ -51,7 +51,7 @@ class Batch(BatchModel):
     def get_next_feeding_time(self):
         """Get the next time to feed the fishes based on feeding hours"""
         farm = self.get_farm()
-        feeding_hours: list = get_param(farm.business_model.feeding_hours, self.get_batch_weight())            
+        feeding_hours: list = get_param(list(farm.business_model.feeding_hours.items()), self.get_batch_weight())            
 
         # Get the current hour of the day
         now = self.env.now
@@ -87,7 +87,7 @@ class Batch(BatchModel):
             yield self.env.timeout(self.schedules["next_feeding"])
 
             # Get the feed to be consumed by each fish
-            hunger_quench_rate: float = get_param(farm.business_model.hunger_quench_rate, self.get_batch_weight()) 
+            hunger_quench_rate: float = get_param(list(farm.business_model.hunger_quench_rate.items()), self.get_batch_weight()) 
             total_hunger = sum([f.get_hunger_weight() for f in pond.get_fishes()])
             # mean_hunger = total_hunger / len(pond.get_fishes()) if pond.get_fishes() else 0
             # self.data.append({"time": self.env.now, "mean_hunger": mean_hunger, "num_fishes": len(pond.get_fishes()), "total_hunger": total_hunger, "hunger_quench_rate": hunger_quench_rate, 'batch_id': self.id, 'pond_id': pond.id, 'farm_id': farm.id})
@@ -115,7 +115,7 @@ class Batch(BatchModel):
 
         while self.active or issolated:
             contamination_rate = 1 - pond.containers['health'].level/pond.containers['health'].capacity
-            pond_contamination_limit: float = get_param(farm.business_model.pond_contamination_limit, self.get_batch_weight()) 
+            pond_contamination_limit: float = get_param(list(farm.business_model.pond_contamination_limit.items()), self.get_batch_weight()) 
             dirty = contamination_rate >= pond_contamination_limit
             if dirty:
                 self.info(f'Pond health is low, decontaminating')
@@ -158,7 +158,7 @@ class Batch(BatchModel):
 
         while self.active or issolated:
             # collect random sample
-            sampling_size: int = get_param(farm.business_model.sampling_size, self.get_batch_weight())
+            sampling_size: int = get_param(list(farm.business_model.sampling_size.items()), self.get_batch_weight())
             sample_ids = self.sim.rng.choice(self.fish_ids, sampling_size)
             sample = self.sim.list_assets('Fish', lambda f: getattr(f, 'id') in sample_ids)
 
@@ -175,7 +175,7 @@ class Batch(BatchModel):
             })
 
             # Wait till next sampling time
-            sampling_interval: float = get_param(farm.business_model.sampling_interval, self.get_batch_weight()) 
+            sampling_interval: float = get_param(list(farm.business_model.sampling_interval.items()), self.get_batch_weight()) 
             yield self.env.timeout(sampling_interval)
         
     def exist(self):

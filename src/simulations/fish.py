@@ -8,7 +8,6 @@ from src.models.animal import MORTALITY_TYPES
 from src.models.fish import FishModel, FISH_SIZE_DETAILS
 from src.models.pond import POND_FEED_TYPES, PondModel
 from src.utils.conversion import EPS, to_kilo
-from utils.helper import get_param
 
 feeding_logs = []
 
@@ -33,7 +32,6 @@ class Fish(FishModel):
     def set_stomach_weight(self):
         all_sizes = list(FISH_SIZE_DETAILS.values())
         feeding_ratio = all_sizes[-1].feeding_ratio
-        # feeding_hours: list = get_param(farm.business_model.feeding_hours, self.get_batch_weight()) 
 
         for fish_size in all_sizes:
             if fish_size.min_size <= self.containers['weight'].level < fish_size.max_size:

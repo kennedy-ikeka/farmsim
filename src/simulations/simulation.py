@@ -6,7 +6,8 @@ from numpy import random
 import json
 from simpy.core import Environment
 
-from src.models.feed_types import FEED_SIZES
+from src.simulations.feedstore import FeedStore
+from src.models.feed import FEED_SIZES
 from src.models.business import BusinessModel, FarmBusinessModel, FeedBusinessModel
 from src.models.stock import Phase, Stock
 from src.models.asset import Asset
@@ -35,8 +36,8 @@ class Simulation(SimulationModel):
         for name, business_model in self.businesses.farmers.items():
             self.spawn_farmer(name, business_model)
 
-        for name, business_model in self.businesses.feeders.items():
-            self.spawn_feeder(name, business_model)
+        for brand, business_model in self.businesses.feed_stores.items():
+            self.spawn_feedstore(brand, business_model)
 
         self.processes["existence"] = self.env.process(self.exist())
 
@@ -77,10 +78,10 @@ class Simulation(SimulationModel):
         id = len(self.businesses.farmers.items())
         Farm(sim=self, id=str(id), name=name, business_model=business_model)
 
-    def spawn_feeder(self, name: str, business_model = FeedBusinessModel()):
+    def spawn_feedstore(self, brand: str, business_model = FeedBusinessModel()):
         self.info("Spawning Feed business")
-        business_model.generate_feeds(self.rng.integers(0, 9) * .001)
-        self.businesses.feeders[name] = business_model
+        id = len(self.businesses.feed_stores.items())
+        FeedStore(sim=self, id=str(id), brand=brand, business_model=business_model)
 
     def load(self, path: str):
         exists = os.path.isdir(path)
@@ -157,7 +158,7 @@ class Simulation(SimulationModel):
         years = months / MONTHS_IN_YEAR
         return (1 + self.inflation_rate * years) * price
 
-    def rerun(self, seed: Optional[int] = None, until: Optional[int] = None):
+    def run(self, seed: Optional[int] = None, until: Optional[int] = None):
         self.seed = self.seed if seed is None else seed
         duration = self.env.now if until is None else until
 
@@ -168,5 +169,5 @@ class Simulation(SimulationModel):
         self.env = Environment()
         self.info(f"Rerunning simulation with seed: {self.seed}")
         self.initialize()
-        self.run(until=duration)
+        super().run(until=duration)
 

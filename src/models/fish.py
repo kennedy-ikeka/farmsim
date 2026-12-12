@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pydantic import Field
 from typing_extensions import Literal
 
-from src.models.feed_types import FEED_SIZES
+from src.models.feed import FEED_SIZES
 from src.models.animal import AnimalModel
 
 COST_PER_KILO = 2_500_00 # In kobo

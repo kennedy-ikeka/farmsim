@@ -1,12 +1,15 @@
+from typing import Optional
+
+from numba import jit
 from simpy import Container
 from typing_extensions import Literal
 from faker import Faker
 from numpy import ceil
 
+from src.models.feedstore import FeedStoreModel
 from src.simulations.feed import Feed
 from src.models.fish import FISH_SIZE_DETAILS, FISH_SIZES
-from src.models.feed_types import FEED_SIZES
-from src.models.feed import FeedModel
+from src.models.feed import FeedModel, FEED_SIZES, FEED_GRADE
 from src.simulations.pond import Pond
 from src.models.pond import PondModel
 from src.models.farm import FarmModel
@@ -68,6 +71,31 @@ class Farm(FarmModel):
             'Price': feed_cost
         })
 
+    def get_appropriate_feed(self, size: FEED_SIZES, grade: Optional[FEED_GRADE] = None, floats: Optional[bool] = None) -> Feed:
+        stores: list[FeedStoreModel] = self.sim.list_assets('FeedStore')
+        appropriate_feeds: dict[str, FeedModel] = {}
+
+        for s in stores:
+            for f in s.feeds:
+                if f.size == size:
+                    grade_check = grade != None and f.grade == grade
+                    float_check = floats != None and f.floats == floats
+
+                    if grade_check and float_check:
+                        appropriate_feeds[f.id] = f
+
+        id = self.sim.rng.choice(list(appropriate_feeds.keys()))
+        feed = appropriate_feeds[id]
+        return  Feed(
+            sim=self.sim, 
+            brand=feed.brand, 
+            farm_id=self.id,
+            size=feed.size, 
+            rate=feed.rate, 
+            floats=feed.floats,
+            id=str(len(self.feed_ids))
+        )     
+
     def consume_feeds(self, feed_size: FEED_SIZES, feed_weight: int, batch_weight: float, batch_id: str):
         appropriate_feeds: list[Feed] = self.sim.list_assets(
             "Feed", 
@@ -79,18 +107,9 @@ class Farm(FarmModel):
 
         remaining_feed_weight = sum([f.containers['weight'].level for f in appropriate_feeds])
         if remaining_feed_weight < feed_weight:
-            rate: float = get_param(self.business_model.feed_conversion_rate, batch_weight)
-            floats: bool = get_param(self.business_model.feed_floating, batch_weight) 
-
-            feed = Feed(
-                sim=self.sim, 
-                brand=faker.company(), 
-                farm_id=self.id,
-                size=feed_size, 
-                rate=rate, 
-                floats=floats,
-                id=str(len(self.feed_ids))
-            )               
+            grade: FEED_GRADE = get_param(list(self.business_model.feed_grade.items()), batch_weight)
+            floats: bool = get_param(list(self.business_model.feed_floating.items()), batch_weight) 
+            feed = self.get_appropriate_feed(size=feed_size, grade=grade, floats=floats)       
 
             appropriate_feeds.append(feed)
             needed_feed = feed_weight - remaining_feed_weight
@@ -99,7 +118,6 @@ class Farm(FarmModel):
 
         # Update the feed stock
         self.info(f'Taking feed of weight: {feed_weight}')
-
         counter = 0 # Initialize counter
         for feed in appropriate_feeds:
             if counter == feed_weight:
@@ -136,7 +154,7 @@ class Farm(FarmModel):
     def generate_appropriate_pond(self, target_size: FISH_SIZES, count: int, duration: int) -> PondModel:
         target_weight = FISH_SIZE_DETAILS[target_size].max_size
         reqiured_biomass = to_kilo(target_weight * count)
-        max_biomass_per_m3: int = get_param(self.business_model.max_biomass_per_m3, target_weight) 
+        max_biomass_per_m3: int = get_param(list(self.business_model.max_biomass_per_m3.items()), target_weight) 
         required_volume = reqiured_biomass / max_biomass_per_m3
         dimension = required_volume ** (1/3)
         id = len(self.pond_ids)

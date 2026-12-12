@@ -7,6 +7,7 @@ from simpy.events import Process
 from simpy import Container
 
 from src.utils.conversion import EPS
+from utils.helper import speak
 
 class Simlog(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -23,11 +24,11 @@ class Simlog(BaseModel):
 
     def error(self, message):
         if self.verbose >= 1:
-            print(f"[Error] [{self.env.now}] {self.tag}: {message}")  
+            speak('Error', self.tag, message, self.env.now)
 
     def info(self, message: str):
         if self.verbose >= 2:
-            print(f"[Info] [{self.env.now}] {self.tag}: {message}")    
+            speak('Info', self.tag, message, self.env.now)
 
 
 class Entity(Simlog):

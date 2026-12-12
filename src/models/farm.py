@@ -6,7 +6,7 @@ from src.models.stock import Stock
 from src.models.asset import Asset
 from src.models.fish import FISH_SIZES
 from src.models.pond import PondModel
-from src.models.feed import FEED_SIZES, FeedModel
+from src.models.feed import FEED_SIZES, FeedModel, FEED_GRADE
 
 TRANSACTION_TYPES = Literal["credit", "debit"]
 
@@ -28,7 +28,7 @@ class FarmModel(Asset):
     def stock_feed(self, feed: FeedModel, weight: float) -> Generator:
         ...
 
-    def get_appropriate_feeds(self, size, weight) -> list[FeedModel]:
+    def get_appropriate_feed(self, size: FEED_SIZES, grade: FEED_GRADE, floats: bool) -> FeedModel:
         ...
 
     def consume_feeds(self, feed_size: FEED_SIZES, feed_weight: float, batch_weight, batch_id: str) -> Generator:

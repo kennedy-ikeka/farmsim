@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Callable, Generator, Optional
+from typing_extensions import Literal
 from numpy import random
 
 from pydantic import BaseModel, Field, computed_field
@@ -8,6 +9,7 @@ from src.models.entity import Entity
 from src.utils.config import DATA_DIR
 
 class SimulationModel(Entity):
+    voices: list[Literal['Simulation', 'Assets']] = Field(default=['Simulation'], description="The log level", ge=0, le=3)
     assets: dict[str, dict] = Field(default_factory=dict, description="The simulation assets")
     timestamp: str = Field(default=datetime.now().strftime("%Y_%m_%d_%H_%M_%S"), description="The time the simulation started")
     seed: int = Field(default=0, description="The simulation seed")
@@ -31,7 +33,10 @@ class SimulationModel(Entity):
     def save(self, path: str):
         ...
 
-    def spawn_farm(self):
+    def spawn_farmer(self, name: str, business_model):
+        ...
+
+    def spawn_feedstore(self, brand: str, business_model):
         ...
 
     def exist(self) -> Generator:
@@ -43,7 +48,7 @@ class SimulationModel(Entity):
     def get_asset[T](self, asset_type: str, id: str) -> T:
         ...
 
-    def list_assets[T](self, asset_type: str, where: Optional[Callable[[T], bool]]) -> list[T]:
+    def list_assets[T](self, asset_type: str, where: Optional[Callable[[T], bool]] = None) -> list[T]:
         ...
 
     def inflated_price(self, price: float) -> float:

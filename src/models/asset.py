@@ -10,14 +10,17 @@ class Asset(Entity):
 
     def model_post_init(self, __context):
         super().model_post_init(__context)
-        self.env = self.sim.env
         self.plug_in()
 
     def plug_in(self):
+        self.env = self.sim.env
         type_entities: dict = self.sim.assets.get(self.kind, {})
         type_entities[self.id]  = self
         self.sim.assets[self.kind] = type_entities 
 
-    def plug_out(self):
-        ...
+        if self.__class__.__name__ in self.sim.voices:
+            self.verbose = self.sim.verbose
 
+    def plug_out(self):
+        self.verbose = 0
+        self.sim = SimulationModel()

@@ -1,11 +1,14 @@
 from typing import Any
-import numpy as np
+from numba import jit
 
-def get_param(params: dict[int, Any], value: float) -> Any:
-    keys = sorted(params.keys(), reverse=True)
+@jit
+def speak(info: str, tag: str, message: str, now: float):
+    print(f"[{info}] - @[{now}] -- {tag} -: {message}")
 
-    for k in keys:
-        if k < value:
-            return params[k]
+def get_param(params: list[tuple[int, Any]], value: float) -> Any:
+    params.sort(key=lambda x: x[0], reverse=True)
+    for p in params:
+        if p[0] <= value:
+            return p[1]
 
-    return params[keys[0]]
+    return params[0][1]
