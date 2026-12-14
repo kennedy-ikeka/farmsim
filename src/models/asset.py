@@ -18,7 +18,7 @@ class Asset(Entity):
         type_entities[self.id]  = self
         self.sim.assets[self.kind] = type_entities 
 
-        if self.__class__.__name__ in self.sim.voices:
+        if 'Assets' in self.sim.speakers:
             self.verbose = self.sim.verbose
 
     def plug_out(self):

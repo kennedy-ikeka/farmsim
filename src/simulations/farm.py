@@ -1,33 +1,37 @@
 from typing import Optional
 
 from numba import jit
+from pydantic import Field
 from simpy import Container
 from typing_extensions import Literal
 from faker import Faker
 from numpy import ceil
 
-from src.models.feedstore import FeedStoreModel
+from src.models.feedstore import FeedMetadata, FeedStoreModel
 from src.simulations.feed import Feed
-from src.models.fish import FISH_SIZE_DETAILS, FISH_SIZES
-from src.models.feed import FeedModel, FEED_SIZES, FEED_GRADE
+from src.models.fish import FISH_SIZE_DETAILS
+from src.models.feed import FeedModel
+from src.utils.literals import FEED_GRADE, FEED_SIZES, FISH_SIZE_LABELS
 from src.simulations.pond import Pond
 from src.models.pond import PondModel
 from src.models.farm import FarmModel
 from src.simulations.cycle import Cycle
 from src.utils.conversion import to_gram, to_kilo
-from src.utils.helper import get_param
+from src.utils.helper import get_neighbor, get_param
 
 faker = Faker()
 
 class Farm(FarmModel):
+    appropriate_feeds: dict[str, FeedMetadata] = Field(default_factory=dict)
+
     def model_post_init(self, __context):
         super().model_post_init(__context)
 
         self.business_model.stocks.sort(key=lambda s: s.id)
         self.stocking_pond_id: str = Pond(sim=self.sim, type="Portable_Pond").id
 
-        self.containers['money'] = Container(self.env, init=self.business_model.capital) # in kobo
-        self.processes['existence'] = self.env.process(self.exist())
+        self.containers['money'] = Container(self.sim.env, init=self.business_model.capital) # in kobo
+        self.processes['existence'] = self.sim.env.process(self.exist())
 
     def transact(self, action: Literal["credit", "debit"], amount: int, entity: str, entity_id: str, quantity=1.0):
         """Spend money from the circle"""            
@@ -45,11 +49,11 @@ class Farm(FarmModel):
             'Balance': self.containers['money'].level
         })
 
-    def feed_exists(self, size):
+    def feed_exists(self, size: FEED_SIZES):
         """Check if the size of feed is available in stock"""
-        feeds = self.sim.list_assets("Feed", lambda c: getattr(c, 'id') in self.feed_ids)
+        feeds: list[Feed] = self.sim.list_assets("Feed", lambda c: getattr(c, 'id') in self.feed_ids)
         for f in feeds:
-            if f.size == size:
+            if f.metadata.size == size:
                 return True
         return False
         
@@ -59,22 +63,29 @@ class Farm(FarmModel):
 
         # Calculate the cost of the feed and pay for it
         feed_cost = feed.get_cost(weight)
-        yield self.env.process(self.transact("debit", feed_cost, "feed", feed.id, weight))
+        yield self.sim.env.process(self.transact("debit", feed_cost, "feed", feed.id, weight))
 
         yield feed.containers['weight'].put(weight)
         self.feed_ids.append(feed.id)
         
         self.sim.add_metric("Feeds", self.id, {
-            'Size': feed.size,
-            'Brand': feed.brand,
+            'Size': feed.metadata.size,
+            'Brand': feed.metadata.brand,
             'Weight (g)': weight,
             'Price': feed_cost
         })
 
     def get_appropriate_feed(self, size: FEED_SIZES, grade: Optional[FEED_GRADE] = None, floats: Optional[bool] = None) -> Feed:
-        stores: list[FeedStoreModel] = self.sim.list_assets('FeedStore')
-        appropriate_feeds: dict[str, FeedModel] = {}
+        metadata = self.appropriate_feeds.get(size, None)
+        if metadata is not None:
+            return  Feed(
+                sim=self.sim, 
+                metadata=metadata,
+                id=str(len(self.feed_ids))
+            ) 
 
+        stores: list[FeedStoreModel] = self.sim.list_assets('FeedStore')
+        feed_data: dict[str, FeedMetadata] = {}
         for s in stores:
             for f in s.feeds:
                 if f.size == size:
@@ -82,17 +93,15 @@ class Farm(FarmModel):
                     float_check = floats != None and f.floats == floats
 
                     if grade_check and float_check:
-                        appropriate_feeds[f.id] = f
+                        feed_data[f.id] = f
 
-        id = self.sim.rng.choice(list(appropriate_feeds.keys()))
-        feed = appropriate_feeds[id]
+        id = self.sim.rng.choice(list(feed_data.keys()))
+        metadata = feed_data[id]
+        self.appropriate_feeds[size] = metadata
         return  Feed(
             sim=self.sim, 
-            brand=feed.brand, 
             farm_id=self.id,
-            size=feed.size, 
-            rate=feed.rate, 
-            floats=feed.floats,
+            metadata=metadata,
             id=str(len(self.feed_ids))
         )     
 
@@ -102,18 +111,19 @@ class Farm(FarmModel):
             lambda c: (getattr(c, 'id') in self.feed_ids) 
             and  c.active 
             and c.containers['weight'].level > 0
-            and c.size == feed_size
+            and c.metadata.size == feed_size
         )
 
         remaining_feed_weight = sum([f.containers['weight'].level for f in appropriate_feeds])
         if remaining_feed_weight < feed_weight:
-            grade: FEED_GRADE = get_param(list(self.business_model.feed_grade.items()), batch_weight)
-            floats: bool = get_param(list(self.business_model.feed_floating.items()), batch_weight) 
+            grade: FEED_GRADE = get_param(list(self.business_model.feed_grade.items()), batch_weight)[1]
+            floats: bool = get_param(list(self.business_model.feed_floating.items()), batch_weight)[1]
             feed = self.get_appropriate_feed(size=feed_size, grade=grade, floats=floats)       
 
             appropriate_feeds.append(feed)
             needed_feed = feed_weight - remaining_feed_weight
-            purchase_feed = to_gram(ceil(to_kilo(needed_feed))) # buy in kilos
+            min_pack = get_param(list(feed.metadata.packs.items()), batch_weight)[1]
+            purchase_feed = max([to_gram(ceil(to_kilo(needed_feed))), ]) # buy in kilos
             yield self.sim.env.process(self.stock_feed(feed=feed, weight=purchase_feed))
 
         # Update the feed stock
@@ -151,10 +161,13 @@ class Farm(FarmModel):
 
         return None
 
-    def generate_appropriate_pond(self, target_size: FISH_SIZES, count: int, duration: int) -> PondModel:
-        target_weight = FISH_SIZE_DETAILS[target_size].max_size
-        reqiured_biomass = to_kilo(target_weight * count)
-        max_biomass_per_m3: int = get_param(list(self.business_model.max_biomass_per_m3.items()), target_weight) 
+    def generate_appropriate_pond(self, target_size: FISH_SIZE_LABELS, count: int, duration: int) -> PondModel:
+        size_list = list(FISH_SIZE_DETAILS)
+        next_size = get_neighbor(size_list, target_size, 1)
+        next_size_weight = FISH_SIZE_DETAILS[next_size].min_size
+        
+        reqiured_biomass = to_kilo(next_size_weight * count)
+        max_biomass_per_m3: int = get_param(list(self.business_model.max_biomass_per_m3.items()), next_size_weight)[1]
         required_volume = reqiured_biomass / max_biomass_per_m3
         dimension = required_volume ** (1/3)
         id = len(self.pond_ids)
@@ -162,15 +175,15 @@ class Farm(FarmModel):
 
     def acquire_pond(self, pond: PondModel, renew=False):
         cost = pond.get_cost()
-        yield self.env.process(self.transact('debit', cost, "pond", self.tag, pond.duration))
+        yield self.sim.env.process(self.transact('debit', cost, "pond", self.tag, pond.duration))
 
-        pond.acquired_at = self.env.now
+        pond.acquired_at = self.sim.env.now
         if not renew:
             self.pond_ids.append(pond.id)
 
     def pond_subscription(self, issolated=False):
         while self.active or issolated:
-            yield self.env.timeout(1)
+            yield self.sim.env.timeout(1)
 
             ponds: list[Pond] = self.sim.list_assets(Pond.__name__, lambda x: x in self.pond_ids)
             for p in ponds:
@@ -182,7 +195,7 @@ class Farm(FarmModel):
                     continue
 
                 # Is subscription due
-                used_rent = int(self.env.now - p.acquired_at)
+                used_rent = int(self.sim.env.now - p.acquired_at)
                 if used_rent <= p.duration:
                     continue
 
@@ -200,7 +213,7 @@ class Farm(FarmModel):
                     continue
                                 
                 # retain pond for extra duration
-                yield self.env.process(self.acquire_pond(p, renew=True))       
+                yield self.sim.env.process(self.acquire_pond(p, renew=True))       
 
     def run_next_cycle(self, issolated=False):
         """Initiate the next cycle"""        
@@ -216,28 +229,28 @@ class Farm(FarmModel):
                 last_stock_cycle = active_stock_cycles[-1]
                 wait = (stock.duration - last_stock_cycle.get_age()) + 1 
                 wait = wait if wait > 0 else 1
-                yield self.env.timeout(wait)
+                yield self.sim.env.timeout(wait)
                 continue
 
             # initiate the cycle
             id = len(self.cycle_ids)
-            cycle = Cycle(sim=self.sim,farm_id=self.id, stock=stock, id=str(id), verbose=3)
+            cycle = Cycle(sim=self.sim,farm_id=self.id, stock=stock, id=str(id))
             self.cycle_ids.append(cycle.id)
 
             # move the stock to the buttom of the stock queue
             self.business_model.stocks = self.business_model.stocks[1:] + self.business_model.stocks[:1]
 
             # set the next time for next cycle to start
-            yield self.env.timeout(t_next_cycle)    
+            yield self.sim.env.timeout(t_next_cycle)    
 
     def exist(self):
-        yield self.env.timeout(0)
+        yield self.sim.env.timeout(0)
 
         if self.active:
-            self.processes['pond_subscription'] = self.env.process(self.pond_subscription())
-            self.processes['run_cycle'] = yield self.env.process(self.run_next_cycle())
+            self.processes['pond_subscription'] = self.sim.env.process(self.pond_subscription())
+            self.processes['run_cycle'] = yield self.sim.env.process(self.run_next_cycle())
 
     def terminate(self):
-        yield self.env.timeout(0)
+        yield self.sim.env.timeout(0)
         self.active = False
         

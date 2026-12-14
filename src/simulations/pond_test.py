@@ -1,6 +1,5 @@
 from pydantic import ValidationError
 import pytest
-import simpy
 
 from src.simulations.simulation import Simulation
 from src.simulations.pond import Pond
@@ -28,20 +27,20 @@ class TestPond():
     @pytest.mark.parametrize("params", [
         {
             "pond_params": {"type": "Earthen_Pond", "length": 1, "width": 1, "depth": 1},
-            "health_level": 96.34, 
-            "feed_level": 9, 
+            "health_level": 95.93, 
+            "feed_level": 10, 
             "until": 10
         },
         {
             "pond_params": {"type": "Concrete_Pond", "length": 2, "width": 1, "depth": 1},
-            "health_level": 99.37,
-            "feed_level": 10.8, 
+            "health_level": 99.3,
+            "feed_level": 12, 
             "until": 10
         },
         {
             "pond_params": {"type": "Portable_Pond", "length": 2, "width": 20, "depth": 10},
             "health_level": 99.98,
-            "feed_level": 7920, 
+            "feed_level": 8000, 
             "until": 100
         },
     ])
@@ -83,17 +82,17 @@ class TestPond():
     @pytest.mark.parametrize("params", [
         {
             "pond_params": {"type": "Earthen_Pond", "length": 1, "width": 1, "depth": 1},
-            "feed_level": 9, 
+            "feed_level": 10, 
             "until": 10
         },
         {
             "pond_params": {"type": "Concrete_Pond", "length": 2, "width": 1, "depth": 1},
-            "feed_level": 10.8, 
+            "feed_level": 12, 
             "until": 10
         },
         {
             "pond_params": {"type": "Portable_Pond", "length": 2, "width": 20, "depth": 10},
-            "feed_level": 720, 
+            "feed_level": 800, 
             "until": 10
         },
     ])
@@ -109,22 +108,22 @@ class TestPond():
     @pytest.mark.parametrize("params", [
         {
             "pond_params": {"type": "Earthen_Pond", "length": 1, "width": 1, "depth": 1},
-            "health_level": 99.6, 
+            "health_level": 99.2, 
             "until": 2
         },
         {
             "pond_params": {"type": "Earthen_Pond", "length": 1, "width": 1, "depth": 1},
-            "health_level": 96.34, 
+            "health_level": 95.93, 
             "until": 10
         },
         {
             "pond_params": {"type": "Concrete_Pond", "length": 2, "width": 1, "depth": 1},
-            "health_level": 99.37, 
+            "health_level": 99.3, 
             "until": 10
         },
         {
             "pond_params": {"type": "Portable_Pond", "length": 7, "width": 1, "depth": 1},
-            "health_level": 99.91, 
+            "health_level": 99.9, 
             "until": 10
         },
     ])

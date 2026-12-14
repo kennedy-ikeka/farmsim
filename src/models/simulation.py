@@ -9,7 +9,8 @@ from src.models.entity import Entity
 from src.utils.config import DATA_DIR
 
 class SimulationModel(Entity):
-    voices: list[Literal['Simulation', 'Assets']] = Field(default=['Simulation'], description="The log level", ge=0, le=3)
+    title: str = Field(default="Random", description="The title of the simulation")
+    speakers: list[Literal['Simulation', 'Assets']] = Field(default=['Simulation'], description="The log level")
     assets: dict[str, dict] = Field(default_factory=dict, description="The simulation assets")
     timestamp: str = Field(default=datetime.now().strftime("%Y_%m_%d_%H_%M_%S"), description="The time the simulation started")
     seed: int = Field(default=0, description="The simulation seed")
@@ -17,6 +18,7 @@ class SimulationModel(Entity):
     out_dir: str = Field(default=DATA_DIR, description="The directory to store dataset")
     checkpoint_interval: int = Field(default=1, description="Optional parameters")
     inflation_rate: float = Field(default=0.2, description="The rate of inflation in the simulation", gt=0, lt=1)
+    version: int = Field(default=0, description="The simulation version")
 
     @computed_field
     @property

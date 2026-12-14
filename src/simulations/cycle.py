@@ -6,8 +6,9 @@ from src.simulations.batch import Batch
 from src.simulations.fish import Fish
 from src.models.farm import FarmModel
 from src.models.cycle import CycleModel, Phase
-from src.models.fish import COST_PER_KILO, FISH_SIZE_DETAILS, FishModel
+from src.models.fish import FISH_SIZE_DETAILS, FishModel
 from src.utils.conversion import to_kilo, to_kobo, to_naira
+from utils.helper import get_neighbor, get_param
 
 class Cycle(CycleModel):
     fish_ids: list[str] = Field(default_factory=list, description="The fishes for the cycle")
@@ -15,7 +16,7 @@ class Cycle(CycleModel):
     """A full farming circle, from stocking to harvest"""
     def model_post_init(self, __context) -> None:
         super().model_post_init(__context)
-        self.processes['existence'] = self.env.process(self.exist())
+        self.processes['existence'] = self.sim.env.process(self.exist())
 
     def get_farm(self) -> FarmModel:
         return self.sim.get_asset("Farm", self.farm_id)
@@ -62,7 +63,7 @@ class Cycle(CycleModel):
                 if avaliable_pond != None:
                     pond = avaliable_pond
                 else:
-                    yield self.env.process(farm.acquire_pond(pond))
+                    yield self.sim.env.process(farm.acquire_pond(pond))
 
                 cycles: list[Cycle] = self.sim.list_assets("Cycle", lambda c: getattr(c, 'id') in farm.cycle_ids)
                 all_batches = [b for c in cycles for b in c.get_batches()]
@@ -86,31 +87,35 @@ class Cycle(CycleModel):
                 })
 
             self.batch_ids.append(phase_batches)
-            yield self.env.timeout(phase.duration)
-            yield self.env.process(self.harvest_fishes(phase.harvest))
+            yield self.sim.env.timeout(phase.duration)
+            yield self.sim.env.process(self.harvest_fishes(phase.harvest))
 
             n_phases = len(self.stock.phases)
             n_batches = len(batches)
             if n_phases == n_batches:
-                yield self.env.process(self.terminate())
+                yield self.sim.env.process(self.terminate())
 
     def stock_fishes(self):
         """Buy the fishes for the circle"""
         num_fishes = self.stock.count
 
         # Buy the fishes and pay for them
+        size_list = list(FISH_SIZE_DETAILS)
         fish_details = FISH_SIZE_DETAILS[self.stock.size]
-        fish_size = (fish_details.min_size + fish_details.max_size) / 2
+        next_size = get_neighbor(size_list, self.stock.size, 1)
+        next_size_weight = FISH_SIZE_DETAILS[next_size].min_size
+
+        fish_size = (fish_details.min_size + next_size_weight) / 2
         total_price = to_naira(num_fishes * self.sim.inflated_price(fish_details.default_price))
         total_price_kobo = to_kobo(total_price)
 
         farm = self.get_farm()
-        yield self.env.process(farm.transact("debit", total_price_kobo, "fishes", self.tag, num_fishes))
+        yield self.sim.env.process(farm.transact("debit", total_price_kobo, "fishes", self.tag, num_fishes))
 
         # Create the fishes and stock them in the pond
         deviation = fish_size * self.stock.std
         for _ in range(num_fishes):            
-            weight = min([max([self.sim.rng.normal(fish_size, deviation), fish_details.min_size]), fish_details.max_size])
+            weight = min([max([self.sim.rng.normal(fish_size, deviation), fish_details.min_size]), next_size_weight])
             fish = Fish(
                 sim=self.sim,
                 pond_id=farm.stocking_pond_id, 
@@ -128,6 +133,16 @@ class Cycle(CycleModel):
             "Cycle Id": self.id,
         })
 
+    def get_harvest_price(self, to_harvest: list):
+        median_weight = np.median([f.containers['weight'].level for f in to_harvest])
+        size_list = [(v.min_size, v.default_price) for k, v in FISH_SIZE_DETAILS.items()]
+        kilo_price = get_param(size_list, median_weight)[1]
+
+        total_weight = sum(f.containers['weight'].level for f in to_harvest)
+        total_price = to_naira(self.sim.inflated_price(kilo_price) * to_kilo(total_weight))
+        return to_kobo(total_price)
+
+
     def harvest_fishes(self, fraction = 1.0):
         """Harvest and sell the fishes to a buyer"""
 
@@ -135,36 +150,35 @@ class Cycle(CycleModel):
         fishes = sorted(c_fishes, key=lambda f: f.containers['weight'].level)
         num_harvest = int(fraction * len(c_fishes))
         if num_harvest == 0:
-            yield self.env.timeout(0)
+            yield self.sim.env.timeout(0)
             return
 
         to_harvest = fishes[:num_harvest]
         total_weight = sum(f.containers['weight'].level for f in to_harvest)
-        total_price = to_naira(self.sim.inflated_price(COST_PER_KILO) * to_kilo(total_weight))
-        total_price_kobo = to_kobo(total_price)
+        total_cost = self.get_harvest_price(to_harvest)
 
         farm = self.get_farm()
-        yield self.env.process(farm.transact("credit", total_price_kobo, "fishes", self.tag, len(to_harvest)))
+        yield self.sim.env.process(farm.transact("credit", total_cost, "fishes", self.tag, len(to_harvest)))
         self.sim.add_metric("Harvests", self.farm_id, {
             "Total Weight (g)": round(total_weight, 2),
             "Quantity": num_harvest,
-            "Price": total_price_kobo,
+            "Price": total_cost,
             "Cycle Id": self.id,
         })
 
         for fish in to_harvest:
-            yield self.env.process(fish.terminate())
+            yield self.sim.env.process(fish.terminate())
         self.fish_ids = [f.id for f in fishes[num_harvest:]]
 
     def exist(self):
-        self.start_time = self.env.now
+        self.start_time = self.sim.env.now
 
         if self.active:
-            self.env.process(self.schedule(self.stock.duration, self.terminate))
-            yield self.env.process(self.stock_fishes())
-            self.processes["run_phases"] = self.env.process(self.run_next_phase())  
+            self.sim.env.process(self.schedule(self.stock.duration, self.terminate))
+            yield self.sim.env.process(self.stock_fishes())
+            self.processes["run_phases"] = self.sim.env.process(self.run_next_phase())  
     
-        yield self.env.timeout(0)
+        yield self.sim.env.timeout(0)
 
     def terminate(self):
         self.info("Terminating cycle")
@@ -173,4 +187,4 @@ class Cycle(CycleModel):
         batches = self.get_batches()
         last_phase = batches[-1]   
         for b in last_phase:
-            yield self.env.process(b.terminate())
+            yield self.sim.env.process(b.terminate())

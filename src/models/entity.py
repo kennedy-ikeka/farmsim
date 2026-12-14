@@ -1,13 +1,14 @@
-from typing import Callable
+from typing import Callable, Optional
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic.fields import FieldInfo
 from simpy.core import SimTime, Environment
 from simpy.events import Process
 from simpy import Container
 
 from src.utils.conversion import EPS
-from utils.helper import speak
+from src.utils.helper import speak
 
 class Simlog(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -24,11 +25,11 @@ class Simlog(BaseModel):
 
     def error(self, message):
         if self.verbose >= 1:
-            speak('Error', self.tag, message, self.env.now)
+            speak('Error', self.tag, message, str(round(self.env.now, 3)))
 
     def info(self, message: str):
         if self.verbose >= 2:
-            speak('Info', self.tag, message, self.env.now)
+            speak('Info', self.tag, message, str(round(self.env.now, 3)))
 
 
 class Entity(Simlog):
@@ -70,8 +71,9 @@ class Entity(Simlog):
         yield self.env.timeout(delay)
         yield self.env.process(fn(**kwargs))
 
-    def get_state(self, exclude: set = set()):
+    def get_state(self, exclude=set()):
         self.options.update(self.contents)
+
         state = self.model_dump(
             mode="json",
             exclude_computed_fields=True,

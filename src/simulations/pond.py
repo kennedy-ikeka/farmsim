@@ -9,11 +9,11 @@ class Pond(PondModel):
     def model_post_init(self, __context):
         super().model_post_init(__context)
 
-        self.containers["health"] = Container(env=self.env, capacity=100, init=self.options.get("health", 100))
-        self.containers["water"] = Container(env=self.env, capacity=self.volume, init=self.options.get("water", self.volume))
-        self.containers["SUPPLIMENT_FEED"] = Container(env=self.env, init=0)
-        self.containers["NATURAL_FEED"] = Container(env=self.env, init=0)
-        self.processes["existence"] = self.env.process(self.exist())
+        self.containers["health"] = Container(env=self.sim.env, capacity=100, init=self.options.get("health", 100))
+        self.containers["water"] = Container(env=self.sim.env, capacity=self.volume, init=self.options.get("water", self.volume))
+        self.containers["SUPPLIMENT_FEED"] = Container(env=self.sim.env, init=0)
+        self.containers["NATURAL_FEED"] = Container(env=self.sim.env, init=0)
+        self.processes["existence"] = self.sim.env.process(self.exist())
 
     def get_cost(self, duration: Optional[int] = None) -> int:
         adjustment = 1.0
@@ -30,7 +30,7 @@ class Pond(PondModel):
     
         # Drain the water
         t_drain = self.drain_speed * self.containers['water'].level
-        yield self.env.timeout(t_drain)
+        yield self.sim.env.timeout(t_drain)
 
         if self.containers['water'].level > 0:
             yield self.containers['water'].get(self.containers['water'].level)
@@ -44,7 +44,7 @@ class Pond(PondModel):
 
         # Fill the pond with clean water
         t_fill = self.drain_speed * self.volume
-        yield self.env.timeout(t_fill)
+        yield self.sim.env.timeout(t_fill)
 
         yield self.containers['water'].put(self.volume)
         self.info("Filled pond with clean water")
@@ -55,7 +55,7 @@ class Pond(PondModel):
     def contaminate(self, issolated=False):
         """Contaminate the water in the pond"""
         while self.active or issolated:
-            yield self.env.timeout(1)
+            yield self.sim.env.timeout(1)
 
             # Get the contermination rate based on the volumn of the pond
             base_rate = self.details.contamination_rate/self.volume
@@ -72,7 +72,7 @@ class Pond(PondModel):
     def spawn_feed(self, issolated=False):
         """Spawn feed in the pond"""
         while self.active or issolated:
-            yield self.env.timeout(1)
+            yield self.sim.env.timeout(1)
 
             # Make sure there is water in the pond
             if self.containers['water'].level == 0:
@@ -92,11 +92,11 @@ class Pond(PondModel):
         return self.sim.list_assets("Fish", lambda f: getattr(f, "id") in self.fish_ids)
 
     def exist(self):
-        yield self.env.timeout(0)
+        yield self.sim.env.timeout(0)
         
         if self.active:
             # Start the feed spawning process
-            self.processes["spawn_feed"] = self.env.process(self.spawn_feed())
+            self.processes["spawn_feed"] = self.sim.env.process(self.spawn_feed())
     
             # Start the contamination process
-            self.processes["contaminate"] = self.env.process(self.contaminate())
+            self.processes["contaminate"] = self.sim.env.process(self.contaminate())

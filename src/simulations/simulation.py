@@ -7,7 +7,7 @@ import json
 from simpy.core import Environment
 
 from src.simulations.feedstore import FeedStore
-from src.models.feed import FEED_SIZES
+from src.utils.literals import FEED_SIZES
 from src.models.business import BusinessModel, FarmBusinessModel, FeedBusinessModel
 from src.models.stock import Phase, Stock
 from src.models.asset import Asset
@@ -22,7 +22,7 @@ from src.utils.conversion import DAYS_IN_MONTHS, HOURS_IN_DAY, MONTHS_IN_YEAR
 
 ASSET_TYPES: dict[str, type[Asset]] = {
     cls.__name__: cls 
-    for cls in (Farm, Cycle, Batch, Fish, Pond, Feed)
+    for cls in (Farm, Cycle, Batch, Fish, Pond, Feed, FeedStore)
 }
 
 class Simulation(SimulationModel):
@@ -75,13 +75,15 @@ class Simulation(SimulationModel):
 
     def spawn_farmer(self, name: str, business_model = FarmBusinessModel()):
         self.info("Spawning Farm business")
-        id = len(self.businesses.farmers.items())
+        id = len(self.list_assets('Farm'))
         Farm(sim=self, id=str(id), name=name, business_model=business_model)
+        self.businesses.farmers[name] = business_model
 
     def spawn_feedstore(self, brand: str, business_model = FeedBusinessModel()):
         self.info("Spawning Feed business")
-        id = len(self.businesses.feed_stores.items())
+        id = len(self.list_assets('FeedStore'))
         FeedStore(sim=self, id=str(id), brand=brand, business_model=business_model)
+        self.businesses.feed_stores[brand] = business_model
 
     def load(self, path: str):
         exists = os.path.isdir(path)
@@ -117,7 +119,7 @@ class Simulation(SimulationModel):
                         self.businesses.farmers[name] = business
                         self.businesses.farmers[name].stocks = stocks
 
-
+    
             # Load assets
             for k, v in settings['assets'].items():
                 for i, a in v.items():
@@ -128,7 +130,7 @@ class Simulation(SimulationModel):
 
         # set the id of the simulation
         # create the path
-        path = os.path.join(self.out_dir, f'simulations/{self.timestamp}')
+        path = os.path.join(self.out_dir, f'simulations/{self.title}_{self.version}_{self.timestamp}')
         os.makedirs(path, exist_ok=True)
 
         # save each entities data collections as a single csv
@@ -158,7 +160,16 @@ class Simulation(SimulationModel):
         years = months / MONTHS_IN_YEAR
         return (1 + self.inflation_rate * years) * price
 
-    def run(self, seed: Optional[int] = None, until: Optional[int] = None):
+    def run(self, until: Optional[int]=None, seed: Optional[int] = None, advance=False, reset=False):
+        if reset:
+            self.version += 1
+
+        if advance and (until is not None):
+            duration = self.env.now + until
+            self.version += 1
+            super().run(until=duration)
+            return
+
         self.seed = self.seed if seed is None else seed
         duration = self.env.now if until is None else until
 
@@ -170,4 +181,3 @@ class Simulation(SimulationModel):
         self.info(f"Rerunning simulation with seed: {self.seed}")
         self.initialize()
         super().run(until=duration)
-

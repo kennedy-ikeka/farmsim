@@ -1,15 +1,15 @@
 from pydantic import ValidationError
 import pytest
-import simpy
 
-from simulations.fish import Fish
+from src.models.feedstore import FeedMetadata
+from src.simulations.feedstore import FeedStore
 from src.simulations.simulation import Simulation
 from src.models.cycle import Phase, Stock
 from src.models.farm import FarmBusinessModel
-from src.models.pond import PondModel
 from src.simulations.farm import Farm
 from src.simulations.feed import Feed
 from src.simulations.pond import Pond
+from utils.literals import FEED_SIZES
 
 class TestFarm():
     @pytest.mark.parametrize("params", [
@@ -82,6 +82,7 @@ class TestFarm():
         ]
 
         sim = Simulation()
+        FeedStore(sim=sim)
         farm = Farm(sim=sim, name="Random", business_model=FarmBusinessModel(stocks=stocks, capital=capital))
         farm.env.run(until)
 
@@ -114,33 +115,33 @@ class TestFarm():
         farm = Farm(**farm_params)
         transact_process = farm.transact(action, amount, "Random", farm.tag)
         next(transact_process)
-        next(transact_process)
         assert farm.containers['money'].level == balance
 
     @pytest.mark.parametrize("params", [
         {
             "farm_params" : {"name": "Random", "business_model": FarmBusinessModel(capital=100_000_00), "feeds": []},
             "weight": 1000,
-            "balance": 90_000_00
+            "balance": 91_600_00
         },
         {
             "farm_params" : {"name": "Random", "business_model": FarmBusinessModel(capital=100_000_00), "feeds": []},
             "weight": 10000,
-            "balance": 0
+            "balance": 16_000_00
         },
     ])
     def test_stock_feed(self, params):
         farm_params = params['farm_params']
         weight = params['weight']
         balance = params['balance']
-        feed_size = 1
+        feed_size: FEED_SIZES = '1'
 
         sim = Simulation()
+        FeedStore(sim=sim)
         farm = Farm(sim=sim, **farm_params, active=False)
         check_feed = farm.feed_exists(feed_size)
         assert check_feed == False
 
-        feed = Feed(sim=sim, farm_id=farm.id, brand="Random", size=feed_size)
+        feed = Feed(sim=sim, farm_id=farm.id, metadata=FeedMetadata(brand="Random", size=feed_size))
         farm.env.process(farm.stock_feed(feed, weight))
         farm.env.run(1)
 
@@ -151,31 +152,31 @@ class TestFarm():
     @pytest.mark.parametrize("params", [
         {
             "feeds_params" : [
-                {"id": "1", "size": 0.5, "options": {'weight': 10}},
-                {"id": "2", "size": 0.8, "options": {'weight': 10}}
+                {"id": "1", "size": '0.5', "options": {'weight': 10}},
+                {"id": "2", "size": '0.8', "options": {'weight': 10}}
             ],
-            "feed_size": 0.5,
+            "feed_size": '0.5',
             "feed_weight": 1,
             "batch_weight": 1,
             "stocked_feed": 0
         },
         {
             "feeds_params" : [
-                {"id": "1", "size": 0.5, "options": {'weight': 10}},
-                {"id": "2", "size": 0.8, "options": {'weight': 10}}
+                {"id": "1", "size": '0.5', "options": {'weight': 10}},
+                {"id": "2", "size": '0.8', "options": {'weight': 10}}
             ],
-            "feed_size": 0.5,
+            "feed_size": '0.5',
             "feed_weight": 100,
             "batch_weight": 1,
             "stocked_feed": 1000
         },
         {
             "feeds_params" : [
-                {"id": "1", "size": 0.5, "options": {'weight': 10}},
-                {"id": "2", "size": 0.8, "options": {'weight': 10}},
-                {"id": "3", "size": 0.5, "options": {'weight': 90}}
+                {"id": "1", "size": '0.5', "options": {'weight': 10}},
+                {"id": "2", "size": '0.8', "options": {'weight': 10}},
+                {"id": "3", "size": '0.5', "options": {'weight': 90}}
             ],
-            "feed_size": 0.5,
+            "feed_size": '0.5',
             "feed_weight": 100,
             "batch_weight": 1,
             "stocked_feed": 0
@@ -189,7 +190,8 @@ class TestFarm():
         stocked_feed = params['stocked_feed']
 
         sim = Simulation()
-        feed_ids = [Feed(sim=sim, farm_id='1', **p, brand="Random").id for p in feeds_params]
+        FeedStore(sim=sim)
+        feed_ids = [Feed(sim=sim, farm_id='1', **p, metadata=FeedMetadata(brand="Random", size=p['size'])).id for p in feeds_params]
         farm = Farm(sim=sim, id='1', name="Random", active=False, feed_ids=feed_ids)
 
         called = {'stocked_feed': 0}
@@ -323,6 +325,7 @@ class TestFarm():
         last_stock_id = params['last_stock_id']
 
         sim = Simulation()
+        FeedStore(sim=sim)
         farm = Farm(name="Random", business_model=business_model, active=False, sim=sim)
 
         sim.env.process(farm.run_next_cycle(True))

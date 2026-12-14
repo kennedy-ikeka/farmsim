@@ -2,11 +2,10 @@ from pydantic import BaseModel, Field, computed_field, field_validator
 from typing_extensions import Generator, Literal
 
 from src.models.business import FarmBusinessModel
-from src.models.stock import Stock
 from src.models.asset import Asset
-from src.models.fish import FISH_SIZES
 from src.models.pond import PondModel
-from src.models.feed import FEED_SIZES, FeedModel, FEED_GRADE
+from src.models.feed import FeedModel
+from src.utils.literals import FEED_GRADE, FEED_SIZES, FISH_SIZE_LABELS
 
 TRANSACTION_TYPES = Literal["credit", "debit"]
 
@@ -40,7 +39,7 @@ class FarmModel(Asset):
     def acquire_pond(self, pond: PondModel) -> Generator:
         ...
 
-    def generate_appropriate_pond(self, target_weight: FISH_SIZES, count: int, duration: int) -> PondModel:
+    def generate_appropriate_pond(self, target_weight: FISH_SIZE_LABELS, count: int, duration: int) -> PondModel:
         ...
 
     def run_cycles(self) -> Generator:

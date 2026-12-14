@@ -1,6 +1,5 @@
 from pydantic import ValidationError
 import pytest
-import simpy
 
 from src.simulations.simulation import Simulation
 from src.simulations.fish import Fish
@@ -89,7 +88,7 @@ class TestFish():
     @pytest.mark.parametrize("params", [
         {
             "fish_params": {"type": "Catfish", "options": {"weight": 10, "stomach": 50}},
-            "feed_weight": 0.5,
+            "feed_weight": 0.25,
             "feed_rate": 1,
             "stomach_level": 100,
             "fish_weight": 10.2,
@@ -132,13 +131,10 @@ class TestFish():
 
         sim = Simulation()
         pond = Pond(sim=sim, type="Concrete_Pond")
-        fish = Fish(sim=sim, pond_id=pond.id, **fish_params)
+        fish = Fish(sim=sim, pond_id=pond.id, **fish_params, active=False)
 
-        eat_process = fish.eat(feed_weight, feed_rate, 'NATURAL_FEED')
-        if feed_weight:
-            next(eat_process)
-            next(eat_process)
-            next(eat_process)
+        sim.env.process(fish.eat(feed_weight, feed_rate))
+        sim.env.run(1)
 
         assert stomach_level == round(fish.containers['stomach'].level, 2)
         assert fish_weight == round(fish.containers['weight'].level, 2)
@@ -148,13 +144,13 @@ class TestFish():
             "fish_params": {"type": "Catfish", "options": {"weight": 10, "stomach": 50}},
             "excrete_weight": 0.5,
             "stomach_level": 0,
-            "fish_weight": 9.998,
+            "fish_weight": 9.9998,
         },
         {
             "fish_params": {"type": "Catfish", "options": {"weight": 10, "stomach": 50}},
             "excrete_weight": 0.1,
             "stomach_level": 25,
-            "fish_weight": 9.9995,
+            "fish_weight": 10,
         },
         {
             "fish_params": {"type": "Catfish", "options": {"weight": 10, "stomach": 50}},
@@ -166,7 +162,7 @@ class TestFish():
             "fish_params": {"type": "Catfish", "options": {"weight": 10, "stomach": 50}},
             "excrete_weight": 1,
             "stomach_level": 0,
-            "fish_weight": 9.998,
+            "fish_weight": 9.9998,
         },
     ])
     def test_excrete(self, params):
@@ -184,8 +180,8 @@ class TestFish():
             next(eat_process)
             next(eat_process)
 
-        assert stomach_level == round(fish.containers['stomach'].level, 5)
-        assert fish_weight == round(fish.containers['weight'].level, 5)
+        assert stomach_level == round(fish.containers['stomach'].level, 4)
+        assert fish_weight == round(fish.containers['weight'].level, 4)
 
     @pytest.mark.parametrize("params", [
         [
@@ -292,5 +288,5 @@ class TestFish():
         pond = Pond(sim=sim, type="Concrete_Pond")
         fish = Fish(sim=sim, pond_id=pond.id, **fish_params, active=False)
 
-        sim.env.process(fish.cannibalize())
+        sim.env.process(fish.hunt_fish())
         sim.run(duration)

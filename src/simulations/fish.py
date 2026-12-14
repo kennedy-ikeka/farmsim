@@ -8,6 +8,7 @@ from src.models.animal import MORTALITY_TYPES
 from src.models.fish import FishModel, FISH_SIZE_DETAILS
 from src.models.pond import POND_FEED_TYPES, PondModel
 from src.utils.conversion import EPS, to_kilo
+from utils.helper import get_param
 
 feeding_logs = []
 
@@ -16,28 +17,22 @@ class Fish(FishModel):
 
     def model_post_init(self, __context):
         super().model_post_init(__context)
-        self.containers["weight"] = Container(self.env, init=self.options.get('weight', self.sim.rng.integers(0, 2000)))
-        self.containers["stomach"] = Container(self.env, capacity=100, init=self.options.get('stomach', 100))
-        self.containers["health"] = Container(self.env, capacity=100, init=self.options.get('health', 100))
+        self.containers["weight"] = Container(self.sim.env, init=self.options.get('weight', self.sim.rng.integers(0, 2000)))
+        self.containers["stomach"] = Container(self.sim.env, capacity=100, init=self.options.get('stomach', 100))
+        self.containers["health"] = Container(self.sim.env, capacity=100, init=self.options.get('health', 100))
 
         pond = self.get_pond()
         pond.fish_ids.append(self.id)
 
         self.set_stomach_weight()
-        self.processes['existence'] = self.env.process(self.exist())
+        self.processes['existence'] = self.sim.env.process(self.exist())
 
     def get_pond(self) -> PondModel:
         return self.sim.get_asset("Pond", self.pond_id)
 
     def set_stomach_weight(self):
-        all_sizes = list(FISH_SIZE_DETAILS.values())
-        feeding_ratio = all_sizes[-1].feeding_ratio
-
-        for fish_size in all_sizes:
-            if fish_size.min_size <= self.containers['weight'].level < fish_size.max_size:
-                feeding_ratio = fish_size.feeding_ratio
-                break
-
+        size_list = [(v.min_size, v.feeding_ratio) for k, v in FISH_SIZE_DETAILS.items()]
+        feeding_ratio = get_param(size_list, self.containers['weight'].level)[1]
         self._stomach_weight = feeding_ratio * self.containers['weight'].level
 
     def get_hunger_rate(self):
@@ -79,6 +74,7 @@ class Fish(FishModel):
         if hunger_weight <= 0:
             return
 
+        feed_weight = min([feed_weight, hunger_weight])
         quench_rate = feed_weight / hunger_weight
         quench_level = quench_rate * hunger_level
 
@@ -87,9 +83,10 @@ class Fish(FishModel):
 
         weight_gained = feed_weight/fcr
         yield self.containers['weight'].put(weight_gained) # Gain weight
+
         self.info(f"Gained weight by ({(weight_gained * 100)/self.containers['weight'].level:.2f}% )")
         self.feeding.append({ 
-            "time": self.env.now,
+            "time": self.sim.env.now,
             "hunger_level": round(hunger_level),
             "hunger_weight": round(hunger_weight, 2),
             "feed_weight": round(feed_weight, 2), 
@@ -102,16 +99,16 @@ class Fish(FishModel):
         """Hunt for food in the pond"""
         while self.active or issolated:
             t_hunt = self.sim.rng.exponential(1/4)
-            yield self.env.timeout(t_hunt)
+            yield self.sim.env.timeout(t_hunt)
             self.info(f"Hunting for food in the pond")     
 
-            # yield self.env.process(self.hunt_feed('NATURAL_FEED'))            
-            yield self.env.process(self.hunt_fish())                
+            # yield self.sim.env.process(self.hunt_feed('NATURAL_FEED'))            
+            yield self.sim.env.process(self.hunt_fish())                
 
     def hunt_feed(self, feed_type: POND_FEED_TYPES):
         pond = self.get_pond()
         if pond.containers[feed_type].level <= EPS:
-           yield self.env.timeout(0)
+           yield self.sim.env.timeout(0)
            return
 
         feeding_rank = self.get_feeding_rank()   
@@ -122,19 +119,19 @@ class Fish(FishModel):
         feed_weight = min([pond_feed.level, feed_weight]) # Can only eat as much as it is hungry
 
         if feed_weight <= EPS:
-            yield self.env.timeout(0)
+            yield self.sim.env.timeout(0)
             return
 
         self.info(f"Eat {feed_type} weighing {feed_weight}")
         yield pond.containers[feed_type].get(feed_weight) # Update feed resource
 
         self.info(f"Caught {feed_type} weighing {feed_weight}")
-        yield self.env.process(self.eat(feed_weight=feed_weight, fcr=1)) # Eat
+        yield self.sim.env.process(self.eat(feed_weight=feed_weight, fcr=1)) # Eat
 
     def hunt_fish(self):
         hunger_weight = self.get_hunger_weight()
         if hunger_weight == 0:
-            yield self.env.timeout(0)
+            yield self.sim.env.timeout(0)
             return
                 
         pond = self.get_pond()
@@ -144,7 +141,7 @@ class Fish(FishModel):
             fishes: list[Fish] = self.sim.list_assets('Fish', lambda x: (getattr(x, 'id') in pond.fish_ids) and getattr(x, 'id') != self.id)
             can_eat = [f.id for f in fishes if f.containers['weight'].level <= hunger_weight or f.containers['health'].level < self.containers['health'].level] # Can only eat smaller or weaker fishes
             if len(can_eat) == 0:
-                yield self.env.timeout(0)
+                yield self.sim.env.timeout(0)
                 return
 
         to_eat = self.sim.rng.choice(can_eat)
@@ -153,12 +150,12 @@ class Fish(FishModel):
 
         yield fish.containers['weight'].get(hunger_weight)
         self.info(f"Caught dead fish weighing {fish_weight}")
-        yield self.env.process(self.eat(feed_weight=hunger_weight, fcr=1)) # Eat
+        yield self.sim.env.process(self.eat(feed_weight=hunger_weight, fcr=1)) # Eat
 
         if fish.active:
             impact = hunger_weight/fish_weight
             if impact >= 0.5:
-                yield self.env.process(fish.terminate('CANNIBALISM'))
+                yield self.sim.env.process(fish.terminate('CANNIBALISM'))
                 return
 
             health_reduction = fish.containers['health'].level * impact
@@ -191,13 +188,13 @@ class Fish(FishModel):
         """Release excrements after eating"""
         while self.active or issolated:
             t_excrete = self.sim.rng.exponential(1/12)
-            yield self.env.timeout(t_excrete)
+            yield self.sim.env.timeout(t_excrete)
 
-            digestion_rate = self.sim.rng.uniform(0.5, .8)
+            digestion_rate = self.sim.rng.uniform(0.5, 0.8)
             waste_weight = self.get_waste_weight() 
             excrete_weight = waste_weight * digestion_rate
 
-            yield self.env.process(self.excrete(excrete_weight=excrete_weight)) # Excrete
+            yield self.sim.env.process(self.excrete(excrete_weight=excrete_weight)) # Excrete
             self.set_stomach_weight()
 
     def pond_health_effect(self):
@@ -208,7 +205,7 @@ class Fish(FishModel):
         starving_rate = 0
         if self.containers['stomach'].level <= 1:
             last_feed_at = self.feeding[-1]['time'] if len(self.feeding) else 0
-            starving_rate = self.env.now - last_feed_at
+            starving_rate = self.sim.env.now - last_feed_at
         return starving_rate
 
     def get_overfeeding_rate(self):
@@ -228,7 +225,7 @@ class Fish(FishModel):
     def health_check(self, issolated=False):        
         while self.active:
             t_health = self.sim.rng.exponential(1)
-            yield self.env.timeout(t_health)
+            yield self.sim.env.timeout(t_health)
             health = round(self.containers['health'].level, 5)
             pond_effect = self.pond_health_effect()
             stomach_effect = self.stomach_health_effect()
@@ -236,7 +233,7 @@ class Fish(FishModel):
             shift = round(new_health - health, 5)
     
             if shift == 0:
-                yield self.env.timeout(0)
+                yield self.sim.env.timeout(0)
             elif shift > 0:    
                 self.info(f"Health: {health}, gained: {shift}")
                 yield self.containers['health'].put(shift) 
@@ -246,17 +243,17 @@ class Fish(FishModel):
                 yield self.containers['health'].get(loss)
     
             if self.containers['health'].level == 0:
-                yield self.env.process(self.terminate("ENVIRONMENT")) 
+                yield self.sim.env.process(self.terminate("ENVIRONMENT")) 
 
     def exist(self):
-        yield self.env.timeout(0)
+        yield self.sim.env.timeout(0)
 
         if self.active:
-            self.processes['health'] = self.env.process(self.health_check())
-            self.processes['hunt'] = self.env.process(self.hunt()) # hunt for feed
-            self.processes['digest'] = self.env.process(self.digest()) # excrete waste
+            self.processes['health'] = self.sim.env.process(self.health_check())
+            self.processes['hunt'] = self.sim.env.process(self.hunt()) # hunt for feed
+            self.processes['digest'] = self.sim.env.process(self.digest()) # excrete waste
 
     def terminate(self, mortality:MORTALITY_TYPES='HARVEST'):
-        yield self.env.timeout(0)
+        yield self.sim.env.timeout(0)
         self.active = False  
         self.mortality = mortality

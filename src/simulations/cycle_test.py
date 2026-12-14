@@ -1,13 +1,13 @@
 from pydantic import ValidationError
 import pytest
 
+from src.simulations.feedstore import FeedStore
 from src.models.farm import FarmBusinessModel
 from src.models.cycle import Phase, Stock
 from src.simulations.cycle import Cycle
 from src.simulations.farm import Farm
 from src.simulations.fish import Fish
 from src.simulations.simulation import Simulation
-
 
 class TestCycle:
     @pytest.mark.parametrize("params", [
@@ -78,6 +78,7 @@ class TestCycle:
         money = params['money']
 
         sim = Simulation()
+        FeedStore(sim=sim)
         farm = Farm(sim=sim, name="Random", active=False, business_model=FarmBusinessModel(capital=money))
         stock = Stock(id=1, type="Catfish", phases=phases, size=fish_size, count=count)
         cycle = Cycle(sim=sim, farm_id=farm.id, stock=stock)
@@ -88,8 +89,8 @@ class TestCycle:
 
     @pytest.mark.parametrize("params", [
         {"fractions": [1], "count": 10},
-        {"fractions": [.5, .5], "count": 10},
-        {"fractions": [.2, .5, .3], "count": 10}
+        {"fractions": [0.5, 0.5], "count": 10},
+        {"fractions": [0.2, 0.5, 0.3], "count": 10}
     ])
     def test_split_phase(self, params):
         fractions = params['fractions']
@@ -110,8 +111,8 @@ class TestCycle:
 
     @pytest.mark.parametrize("params", [
         {"duration": 10, "fractions": [1], "count": 10, "called_acquire_pond": 1},
-        {"duration": 15, "fractions": [.5, .5], "count": 10, "called_acquire_pond": 2},
-        {"duration": 10, "fractions": [.2, .5, .3], "count": 10, "called_acquire_pond": 3}
+        {"duration": 15, "fractions": [0.5, 0.5], "count": 10, "called_acquire_pond": 2},
+        {"duration": 10, "fractions": [0.2, 0.5, 0.3], "count": 10, "called_acquire_pond": 3}
     ])
     def test_run_phases(self, params, monkeypatch):
         duration = params['duration']
@@ -126,6 +127,7 @@ class TestCycle:
             yield sim.env.timeout(0)
         monkeypatch.setattr(Farm, "acquire_pond", fake_acquire_pond)
 
+        FeedStore(sim=sim)
         farm = Farm(sim=sim, name="Random", active=False)
         phase = Phase(duration, fractions, 1, "Medium_Fingerlin")
         stock = Stock(id=1, type="Catfish", phases=[phase], size="Small_Fingerlin", count=count)
@@ -170,8 +172,8 @@ class TestCycle:
 
     @pytest.mark.parametrize("params", [
         {"fish_size": 40, "harvest_rate": 0, "count": 10, "called_transaction_amount": 0, "called_transaction_quantity": 0},
-        {"fish_size": 1000, "harvest_rate": 1, "count": 10, "called_transaction_amount": 25_000_00, "called_transaction_quantity": 10},
-        {"fish_size": 2000, "harvest_rate": .5, "count": 10, "called_transaction_amount": 25_000_00, "called_transaction_quantity": 5}
+        {"fish_size": 1000, "harvest_rate": 1, "count": 10, "called_transaction_amount": 45_000_00, "called_transaction_quantity": 10},
+        {"fish_size": 2000, "harvest_rate": 0.5, "count": 10, "called_transaction_amount": 45_000_00, "called_transaction_quantity": 5}
     ])
     def test_harvest_fishes(self, params, monkeypatch):
         fish_size = params['fish_size']
@@ -193,7 +195,7 @@ class TestCycle:
 
         phase = Phase(10, [1], 1, "Medium_Fingerlin")
         stock = Stock(id=1, type="Catfish", phases=[phase], size="Small_Fingerlin", count=count)
-        cycle = Cycle(sim=sim, farm_id=farm.id, stock=stock,  active=False)
+        cycle = Cycle(sim=sim, farm_id=farm.id, stock=stock, active=False)
 
         cycle.fish_ids = [Fish(sim=sim, pond_id=farm.stocking_pond_id, type=stock.type, options={"weight": fish_size}).id for i in range(stock.count)]
         sim.env.process(cycle.harvest_fishes(harvest_rate))

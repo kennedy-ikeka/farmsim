@@ -7,8 +7,9 @@ from pydantic import Field, computed_field, field_validator
 from src.models.farm import FarmModel
 from src.models.stock import Phase, Stock
 from src.models.asset import Asset
-from src.models.fish import FISH_SIZES, FISH_TYPES, FishModel
+from src.models.fish import FishModel
 from src.models.batch import BatchModel
+from src.utils.literals import FISH_SIZE_LABELS
 
 
 class CycleModel(Asset):   
@@ -31,7 +32,7 @@ class CycleModel(Asset):
     def run_phases(self) -> Generator:
         ...
 
-    def stock_fishes(self, num_fishes: int, size: FISH_SIZES) -> Generator:
+    def stock_fishes(self, num_fishes: int, size: FISH_SIZE_LABELS) -> Generator:
         ...
 
     def harvest_fishes(self) -> Generator:

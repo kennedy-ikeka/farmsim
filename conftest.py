@@ -26,4 +26,4 @@ def pytest_collection_modifyitems(config, items):
 @pytest.fixture(scope="session", autouse=True)
 def clean_tmp():
     yield
-    rmtree(TMP_DIR, ignore_errors=True)
+    # rmtree(TMP_DIR, ignore_errors=True)

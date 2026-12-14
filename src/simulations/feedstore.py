@@ -1,5 +1,4 @@
-from src.models.feed import FeedModel
-from src.models.feedstore import FeedStoreModel
+from src.models.feedstore import FeedMetadata, FeedStoreModel
 
 
 class FeedStore(FeedStoreModel):
@@ -17,11 +16,14 @@ class FeedStore(FeedStoreModel):
                     else [False]
                 )
                 self.feeds.extend([
-                    FeedModel(
+                    FeedMetadata(
                         brand=self.brand,
                         size=s,
                         floats=f,
                         rate=float(s) + rate,
-                        grade=self.business_model.grade
-                    ) for f in float_types
+                        grade=g
+                    )
+                    for g in self.business_model.grades
+                    for f in float_types
                 ])
+                
