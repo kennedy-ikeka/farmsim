@@ -10,7 +10,7 @@ class FeedBusinessModel(BaseModel):
     grades: set[FEED_GRADE] = Field(default=set(get_args(FEED_GRADE)), description="The grade of the feed")
     floats: Optional[bool] = Field(default=None, description="The float status of feeds") 
     sizes: set[FEED_SIZES] = Field(default=set(get_args(FEED_SIZES)), description="The feeds business sell")
-    
+    packs: dict[float, int] = Field(default={0: 1000}, description="The pack weights in g")
 
 class FarmBusinessModel(BaseModel):
     capital: int = Field(default=100_000_00, description="The farming capital", ge=0)

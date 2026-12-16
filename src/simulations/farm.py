@@ -62,16 +62,22 @@ class Farm(FarmModel):
         self.info(f"Stocking feed")        
 
         # Calculate the cost of the feed and pay for it
-        feed_cost = feed.get_cost(weight)
-        yield self.sim.env.process(self.transact("debit", feed_cost, "feed", feed.id, weight))
+        pack_list = list(feed.metadata.packs.items())
+        pack_weight = get_param(pack_list, float(feed.metadata.size))[1]
 
-        yield feed.containers['weight'].put(weight)
+        pack_count = ceil(weight/pack_weight)
+        purchase_weight = pack_count * pack_weight
+
+        feed_cost = feed.get_cost(purchase_weight)
+        yield self.sim.env.process(self.transact("debit", feed_cost, "feed", feed.id, purchase_weight))
+
+        yield feed.containers['weight'].put(purchase_weight)
         self.feed_ids.append(feed.id)
         
         self.sim.add_metric("Feeds", self.id, {
             'Size': feed.metadata.size,
             'Brand': feed.metadata.brand,
-            'Weight (g)': weight,
+            'Weight (g)': purchase_weight,
             'Price': feed_cost
         })
 

@@ -21,7 +21,8 @@ class FeedStore(FeedStoreModel):
                         size=s,
                         floats=f,
                         rate=float(s) + rate,
-                        grade=g
+                        grade=g,
+                        packs=self.business_model.packs
                     )
                     for g in self.business_model.grades
                     for f in float_types

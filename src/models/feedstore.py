@@ -20,7 +20,7 @@ class FeedMetadata:
     floats: bool = Field(default=True, description="Does the feed sink in water")
     grade: FEED_GRADE = Field(default='Medium', description="The grade of the feed")
     rate: float = Field(default=1.0, description="The conversion rate of the feed")
-    packs: dict[int, int] = Field(default={0: 1}, description="The pack weights in kg")
+    packs: dict[float, int] = Field(default={0: 1}, description="The pack weights in kg")
     
 class FeedStoreModel(Asset):
     brand: str = Field(default=faker.company(), description="The brand name of the business")
