@@ -1,7 +1,10 @@
 from simpy import Container
 
+from simulations.feedstore import FeedStore
 from src.models.feed import FeedModel
-from src.utils.conversion import to_kobo
+from src.utils.conversion import to_kobo, to_naira
+from utils.costing import estimate_feed_cost
+from utils.helper import get_param
 
 class Feed(FeedModel):
     def model_post_init(self, __context):
@@ -13,24 +16,17 @@ class Feed(FeedModel):
 
     def get_cost(self, weight: int) -> int:
         """Get the cost of weight of feed"""
+        price_list = (
+            list(self.metadata.price.items()) 
+            if len(list(self.metadata.price)) 
+            else [(0.0, estimate_feed_cost(self.metadata.size, self.metadata.rate, self.metadata.floats))]
+        )
+        timed_price = get_param(price_list, self.env.now)
+        duration = self.env.now - timed_price[0]
+        duration = duration if duration > 0 else None
 
-        # Floatable feed are more expensive
-        sink_rate = .8 if not self.metadata.floats else 1
-
-        # Get the size effect, the bigger the size the less expensive the feed due to the lower cost of production
-        size_effect = 7/float(self.metadata.size)
-
-        # Get the conversion rate effect, the higher the conversion rate the less expensive the feed due to the higher cost of production
-        conversion_effect = 1.5/self.metadata.rate
-
-        grade_effect = 1 if self.metadata.grade == 'High' else .8 if self.metadata.grade == 'Medium' else 0.5
-
-        # Get the cost of a gram of the feed
-        gram_rate = sink_rate * size_effect * conversion_effect * grade_effect
-
-        # Get the cost
-        cost = self.sim.inflated_price(gram_rate * weight)
-        return to_kobo(cost)
+        price_per_gram = self.sim.inflated_price(timed_price[1], duration)
+        return to_kobo(to_naira(price_per_gram * weight))
 
     def exist(self):
         yield self.sim.env.timeout(0)
@@ -41,3 +37,4 @@ class Feed(FeedModel):
     def terminate(self):
         self.active = False
         yield self.sim.env.timeout(0)
+        

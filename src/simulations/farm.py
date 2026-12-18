@@ -1,28 +1,27 @@
 from typing import Optional
 
-from numba import jit
 from pydantic import Field
 from simpy import Container
 from typing_extensions import Literal
 from faker import Faker
 from numpy import ceil
 
-from src.models.feedstore import FeedMetadata, FeedStoreModel
+from src.models.feedstore import FeedStoreModel, StoreFeedMetadata
 from src.simulations.feed import Feed
 from src.models.fish import FISH_SIZE_DETAILS
 from src.models.feed import FeedModel
-from src.utils.literals import FEED_GRADE, FEED_SIZES, FISH_SIZE_LABELS
+from src.utils.literals import FEED_SIZES, FISH_SIZE_LABELS
 from src.simulations.pond import Pond
 from src.models.pond import PondModel
 from src.models.farm import FarmModel
 from src.simulations.cycle import Cycle
-from src.utils.conversion import to_gram, to_kilo
+from src.utils.conversion import to_kilo
 from src.utils.helper import get_neighbor, get_param
 
 faker = Faker()
 
 class Farm(FarmModel):
-    appropriate_feeds: dict[str, FeedMetadata] = Field(default_factory=dict)
+    appropriate_feeds: dict[str, StoreFeedMetadata] = Field(default_factory=dict)
 
     def model_post_init(self, __context):
         super().model_post_init(__context)
@@ -57,16 +56,16 @@ class Farm(FarmModel):
                 return True
         return False
         
-    def stock_feed(self, feed: FeedModel, weight: int):
+    def stock_feed(self, feed: FeedModel, weight: float):
         """Buy the feed for the fishes based on the current weight"""
-        self.info(f"Stocking feed")        
+        self.info(f"Stocking feed")    
 
         # Calculate the cost of the feed and pay for it
-        pack_list = list(feed.metadata.packs.items())
-        pack_weight = get_param(pack_list, float(feed.metadata.size))[1]
+        packs = [p for p in feed.metadata.packs if p >= weight]
+        pack_needed = min(packs) if len(packs) else feed.metadata.packs[-1]
 
-        pack_count = ceil(weight/pack_weight)
-        purchase_weight = pack_count * pack_weight
+        pack_count = ceil(weight/pack_needed)
+        purchase_weight = pack_count * pack_needed
 
         feed_cost = feed.get_cost(purchase_weight)
         yield self.sim.env.process(self.transact("debit", feed_cost, "feed", feed.id, purchase_weight))
@@ -78,10 +77,11 @@ class Farm(FarmModel):
             'Size': feed.metadata.size,
             'Brand': feed.metadata.brand,
             'Weight (g)': purchase_weight,
-            'Price': feed_cost
+            'Price': feed_cost,
+            'Pack Weight': pack_needed
         })
 
-    def get_appropriate_feed(self, size: FEED_SIZES, grade: Optional[FEED_GRADE] = None, floats: Optional[bool] = None) -> Feed:
+    def get_appropriate_feed(self, size: FEED_SIZES, rate: Optional[float] = None, floats: Optional[bool] = None) -> Feed:
         metadata = self.appropriate_feeds.get(size, None)
         if metadata is not None:
             return  Feed(
@@ -91,14 +91,14 @@ class Farm(FarmModel):
             ) 
 
         stores: list[FeedStoreModel] = self.sim.list_assets('FeedStore')
-        feed_data: dict[str, FeedMetadata] = {}
+        feed_data: dict[str, StoreFeedMetadata] = {}
         for s in stores:
             for f in s.feeds:
                 if f.size == size:
-                    grade_check = grade != None and f.grade == grade
+                    rate_check = rate != None and f.rate <= rate
                     float_check = floats != None and f.floats == floats
 
-                    if grade_check and float_check:
+                    if rate_check and float_check:
                         feed_data[f.id] = f
 
         id = self.sim.rng.choice(list(feed_data.keys()))
@@ -122,15 +122,13 @@ class Farm(FarmModel):
 
         remaining_feed_weight = sum([f.containers['weight'].level for f in appropriate_feeds])
         if remaining_feed_weight < feed_weight:
-            grade: FEED_GRADE = get_param(list(self.business_model.feed_grade.items()), batch_weight)[1]
+            rate: float = get_param(list(self.business_model.feed_rates.items()), batch_weight)[1]
             floats: bool = get_param(list(self.business_model.feed_floating.items()), batch_weight)[1]
-            feed = self.get_appropriate_feed(size=feed_size, grade=grade, floats=floats)       
+            feed = self.get_appropriate_feed(size=feed_size, rate=rate, floats=floats)       
 
             appropriate_feeds.append(feed)
-            needed_feed = feed_weight - remaining_feed_weight
-            min_pack = get_param(list(feed.metadata.packs.items()), batch_weight)[1]
-            purchase_feed = max([to_gram(ceil(to_kilo(needed_feed))), ]) # buy in kilos
-            yield self.sim.env.process(self.stock_feed(feed=feed, weight=purchase_feed))
+            feed_needed = feed_weight - remaining_feed_weight
+            yield self.sim.env.process(self.stock_feed(feed=feed, weight=feed_needed))
 
         # Update the feed stock
         self.info(f'Taking feed of weight: {feed_weight}')

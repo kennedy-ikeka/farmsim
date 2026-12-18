@@ -1,7 +1,7 @@
 from pydantic import ValidationError
 import pytest
 
-from src.models.feedstore import FeedMetadata
+from src.models.feedstore import StoreFeedMetadata
 from src.simulations.simulation import Simulation
 from src.simulations.feed import Feed
 
@@ -12,7 +12,7 @@ class TestFeed:
         {"brand": "Random", "size": '1', "floats": False, "rate": .9}
     ])
     def test_create_feed(self, params):
-        metadata = FeedMetadata(**params)
+        metadata = StoreFeedMetadata(**params)
         feed = Feed(metadata=metadata)
         assert feed.metadata.brand == 'Random'
 
@@ -32,7 +32,7 @@ class TestFeed:
         until = params['until']
         active = params['active']
 
-        metadata = FeedMetadata(size='0.5', brand='Random')
+        metadata = StoreFeedMetadata(size='0.5', brand='Random')
         feed = Feed(metadata=metadata, options={'weight': 10})
         feed.env.run(until=until)
         assert feed.active == active
@@ -48,8 +48,8 @@ class TestFeed:
         weight = params['weight']
         feed_cost = params["feed_cost"]
 
+        metadata = StoreFeedMetadata(**feed_params)
         sim = Simulation()
-        metadata = FeedMetadata(**feed_params)
         feed = Feed(metadata=metadata, sim=sim)
         cost = feed.get_cost(weight)
         assert cost == feed_cost

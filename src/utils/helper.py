@@ -1,6 +1,9 @@
 from typing import Any, Optional
 from numba import jit
 
+from src.utils.literals import FEED_SIZES
+from src.utils.conversion import to_kobo
+
 @jit
 def speak(info: str, tag: str, message: str, now: str):
     print(f"[{info}] - @[{now}] -- {tag} -: {message}")

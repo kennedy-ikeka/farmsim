@@ -1,7 +1,7 @@
 from pydantic import ValidationError
 import pytest
 
-from src.models.feedstore import FeedMetadata
+from src.models.feedstore import StoreFeedMetadata
 from src.simulations.feedstore import FeedStore
 from src.simulations.simulation import Simulation
 from src.models.cycle import Phase, Stock
@@ -141,7 +141,7 @@ class TestFarm():
         check_feed = farm.feed_exists(feed_size)
         assert check_feed == False
 
-        feed = Feed(sim=sim, farm_id=farm.id, metadata=FeedMetadata(brand="Random", size=feed_size))
+        feed = Feed(sim=sim, farm_id=farm.id, metadata=StoreFeedMetadata(brand="Random", size=feed_size))
         farm.env.process(farm.stock_feed(feed, weight))
         farm.env.run(1)
 
@@ -158,7 +158,7 @@ class TestFarm():
             "feed_size": '0.5',
             "feed_weight": 1,
             "batch_weight": 1,
-            "stocked_feed": 0
+            "needed_feed": 0,
         },
         {
             "feeds_params" : [
@@ -168,7 +168,7 @@ class TestFarm():
             "feed_size": '0.5',
             "feed_weight": 100,
             "batch_weight": 1,
-            "stocked_feed": 1000
+            "needed_feed": 90,
         },
         {
             "feeds_params" : [
@@ -179,7 +179,7 @@ class TestFarm():
             "feed_size": '0.5',
             "feed_weight": 100,
             "batch_weight": 1,
-            "stocked_feed": 0
+            "needed_feed": 0,
         },
     ])
     def test_consume_feeds(self, params, monkeypatch):
@@ -187,22 +187,22 @@ class TestFarm():
         feed_size = params['feed_size']
         feed_weight = params['feed_weight']
         batch_weight = params['batch_weight']
-        stocked_feed = params['stocked_feed']
+        needed_feed = params['needed_feed']
 
         sim = Simulation()
         FeedStore(sim=sim)
-        feed_ids = [Feed(sim=sim, farm_id='1', **p, metadata=FeedMetadata(brand="Random", size=p['size'])).id for p in feeds_params]
+        feed_ids = [Feed(sim=sim, farm_id='1', **p, metadata=StoreFeedMetadata(brand="Random", size=p['size'])).id for p in feeds_params]
         farm = Farm(sim=sim, id='1', name="Random", active=False, feed_ids=feed_ids)
 
-        called = {'stocked_feed': 0}
+        called = {'stocked_feed': 0, 'needed_feed': 0}
         def fake_stock_feed(self, feed, weight):
-            called["stocked_feed"] += weight
+            called["needed_feed"] += weight
             yield farm.env.timeout(0)
         monkeypatch.setattr(Farm, "stock_feed", fake_stock_feed)
 
         sim.env.process(farm.consume_feeds(feed_size, feed_weight, batch_weight, '1'))
         sim.env.run(1)
-        assert called["stocked_feed"] == stocked_feed
+        assert called["needed_feed"] == needed_feed
 
     @pytest.mark.parametrize("params", [
         {

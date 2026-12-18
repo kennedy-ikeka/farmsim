@@ -53,7 +53,7 @@ class SimulationModel(Entity):
     def list_assets[T](self, asset_type: str, where: Optional[Callable[[T], bool]] = None) -> list[T]:
         ...
 
-    def inflated_price(self, price: float) -> float:
+    def inflated_price(self, price: float, duration: Optional[float]=None) -> float:
         ...
 
     def rerun(self, seed: Optional[int] = None):

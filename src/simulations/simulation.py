@@ -1,13 +1,11 @@
 import os
-from typing import Callable, Optional, get_args
+from typing import Callable, Optional
 from pydantic import Field
 from pandas import DataFrame, read_csv
-from numpy import random
 import json
 from simpy.core import Environment
 
 from src.simulations.feedstore import FeedStore
-from src.utils.literals import FEED_SIZES
 from src.models.business import BusinessModel, FarmBusinessModel, FeedBusinessModel
 from src.models.stock import Phase, Stock
 from src.models.asset import Asset
@@ -18,7 +16,7 @@ from src.simulations.fish import Fish
 from src.simulations.pond import Pond
 from src.models.simulation import SimulationModel
 from src.simulations.farm import Farm
-from src.utils.conversion import DAYS_IN_MONTHS, HOURS_IN_DAY, MONTHS_IN_YEAR
+from src.utils.conversion import DAYS_IN_MONTHS, MONTHS_IN_YEAR
 
 ASSET_TYPES: dict[str, type[Asset]] = {
     cls.__name__: cls 
@@ -83,6 +81,8 @@ class Simulation(SimulationModel):
         self.info("Spawning Feed business")
         id = len(self.list_assets('FeedStore'))
         FeedStore(sim=self, id=str(id), brand=brand, business_model=business_model)
+
+        business_model.brand = brand
         self.businesses.feed_stores[brand] = business_model
 
     def load(self, path: str):
@@ -155,8 +155,9 @@ class Simulation(SimulationModel):
         with open(f'{path}/settings.json', "w", encoding="utf-8") as f:
             json.dump(settings, f, indent=2, ensure_ascii=False)
 
-    def inflated_price(self, price: float):
-        months = self.get_age() // DAYS_IN_MONTHS
+    def inflated_price(self, price: float, duration:Optional[float]=None):
+        duration = duration if duration is not None else self.get_age()
+        months = duration // DAYS_IN_MONTHS
         years = months / MONTHS_IN_YEAR
         return (1 + self.inflation_rate * years) * price
 

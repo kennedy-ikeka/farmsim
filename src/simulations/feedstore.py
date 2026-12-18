@@ -1,4 +1,8 @@
-from src.models.feedstore import FeedMetadata, FeedStoreModel
+from typing import get_args
+
+from src.models.feedstore import FeedMetadata, StoreFeedMetadata, FeedStoreModel
+from utils.costing import estimate_feed_cost
+from utils.literals import FEED_SIZES
 
 
 class FeedStore(FeedStoreModel):
@@ -7,24 +11,36 @@ class FeedStore(FeedStoreModel):
         self.__generate_feeds()
 
     def __generate_feeds(self):
-            rate = self.sim.rng.integers(0, 9) * .001
             self.feeds = []
-            for s in self.business_model.sizes:
-                float_types = (
-                    [True, False] if self.business_model.floats == None
-                    else [True] if self.business_model.floats
-                    else [False]
-                )
-                self.feeds.extend([
-                    FeedMetadata(
+            self.business_model.feeds = (
+                self.business_model.feeds if len(self.business_model.feeds) 
+                else self.__generate_sizes()
+            )
+
+            for i, feed in enumerate(self.business_model.feeds):
+                self.feeds.append(
+                    StoreFeedMetadata(
                         brand=self.brand,
-                        size=s,
-                        floats=f,
-                        rate=float(s) + rate,
-                        grade=g,
-                        packs=self.business_model.packs
+                        price=feed.price,
+                        size=feed.size,
+                        floats=feed.floats,
+                        rate=feed.rate,
+                        packs=feed.packs
                     )
-                    for g in self.business_model.grades
-                    for f in float_types
-                ])
-                
+                )
+
+    def __generate_sizes(self):
+        sizes: list[FeedMetadata] = []
+        for a in get_args(FEED_SIZES):
+            rate = 1
+            sizes.extend([
+                FeedMetadata(
+                    size=a,
+                    price={0: estimate_feed_cost(a, rate, floating=f)},
+                    floats=f,
+                    rate=rate,
+                    packs=[1000]
+                ) for f in [True, False]
+            ])
+        return sizes
+                                               

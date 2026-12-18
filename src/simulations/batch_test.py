@@ -3,7 +3,7 @@ import pytest
 import numpy as np
 
 from src.simulations.feedstore import FeedStore
-from src.models.feedstore import FeedMetadata
+from src.models.feedstore import StoreFeedMetadata
 from src.simulations.batch import Batch
 from src.simulations.farm import Farm
 from src.simulations.feed import Feed
@@ -118,7 +118,7 @@ class TestBatch:
         fish_size = params["fish_size"]
 
         sim = Simulation()
-        feed = Feed(sim=sim, farm_id="1", metadata=FeedMetadata(brand="Random", size='1'))
+        feed = Feed(sim=sim, farm_id="1", metadata=StoreFeedMetadata(brand="Random", size='1'))
         pond = Pond(sim=sim, type="Portable_Pond")
         farm = Farm(sim=sim, id="1", name="Random", pond_ids=[pond.id], feed_ids=[feed.id], active=False)
         fish = Fish(sim=sim, pond_id=pond.id, type="Catfish", options={"weight": fish_size})
@@ -215,7 +215,7 @@ class TestBatch:
         fish_size = params["fish_size"]
 
         sim = Simulation()
-        feed = Feed(sim=sim, farm_id="1", metadata=FeedMetadata(brand="Random", size='1'))
+        feed = Feed(sim=sim, farm_id="1", metadata=StoreFeedMetadata(brand="Random", size='1'))
         pond = Pond(sim=sim, type="Portable_Pond")
         farm = Farm(sim=sim, id="1", name="Random", pond_ids=[pond.id], feed_ids=[feed.id], active=False)
         fish_ids = [Fish(sim=sim, pond_id=pond.id, type="Catfish", options={"weight": fish_size}).id for _ in range(count)]
