@@ -9,7 +9,7 @@ from src.utils.config import DATA_DIR
 from src.utils.injest import load_observation, iter_rows
 
 
-class Calibrator(BaseModel):
+class Injestor(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     sim: SimulationModel = Field(default_factory=lambda: SimulationModel(), description="The simulation")

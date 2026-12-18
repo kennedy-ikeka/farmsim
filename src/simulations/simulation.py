@@ -5,8 +5,10 @@ from pandas import DataFrame, read_csv
 import json
 from simpy.core import Environment
 
+from src.models.feedstore import FeedBusinessModel
+from src.models.farm import FarmBusinessModel
 from src.simulations.feedstore import FeedStore
-from src.models.business import BusinessModel, FarmBusinessModel, FeedBusinessModel
+from src.models.calibration import Calibration
 from src.models.stock import Phase, Stock
 from src.models.asset import Asset
 from src.simulations.batch import Batch
@@ -24,17 +26,17 @@ ASSET_TYPES: dict[str, type[Asset]] = {
 }
 
 class Simulation(SimulationModel):
-    businesses: BusinessModel = Field(default_factory=lambda: BusinessModel(), description="The business models in the simulation")
+    calibration: Calibration = Field(default_factory=lambda: Calibration(), description="The business models in the simulation")
 
     def model_post_init(self, __context) -> None:
         super().model_post_init(__context)
         self.initialize()
 
     def initialize(self):
-        for name, business_model in self.businesses.farmers.items():
+        for name, business_model in self.calibration.farmers.items():
             self.spawn_farmer(name, business_model)
 
-        for brand, business_model in self.businesses.feed_stores.items():
+        for brand, business_model in self.calibration.feed_stores.items():
             self.spawn_feedstore(brand, business_model)
 
         self.processes["existence"] = self.env.process(self.exist())
@@ -75,7 +77,7 @@ class Simulation(SimulationModel):
         self.info("Spawning Farm business")
         id = len(self.list_assets('Farm'))
         Farm(sim=self, id=str(id), name=name, business_model=business_model)
-        self.businesses.farmers[name] = business_model
+        self.calibration.farmers[name] = business_model
 
     def spawn_feedstore(self, brand: str, business_model = FeedBusinessModel()):
         self.info("Spawning Feed business")
@@ -83,7 +85,7 @@ class Simulation(SimulationModel):
         FeedStore(sim=self, id=str(id), brand=brand, business_model=business_model)
 
         business_model.brand = brand
-        self.businesses.feed_stores[brand] = business_model
+        self.calibration.feed_stores[brand] = business_model
 
     def load(self, path: str):
         exists = os.path.isdir(path)
@@ -116,8 +118,8 @@ class Simulation(SimulationModel):
                             stock = Stock(**{**s, 'phases': phases})
                             stocks.append(stock)
                             
-                        self.businesses.farmers[name] = business
-                        self.businesses.farmers[name].stocks = stocks
+                        self.calibration.farmers[name] = business
+                        self.calibration.farmers[name].stocks = stocks
 
     
             # Load assets
@@ -159,7 +161,7 @@ class Simulation(SimulationModel):
         duration = duration if duration is not None else self.get_age()
         months = duration // DAYS_IN_MONTHS
         years = months / MONTHS_IN_YEAR
-        return (1 + self.inflation_rate * years) * price
+        return (1 + self.calibration.inflation_rate * years) * price
 
     def run(self, until: Optional[int]=None, seed: Optional[int] = None, advance=False, reset=False):
         if reset:

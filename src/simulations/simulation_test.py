@@ -3,13 +3,12 @@ import pytest
 from os.path import isdir, join
 
 from src.models.asset import Asset
-from src.models.business import BusinessModel, FeedBusinessModel
+from src.models.calibration import Calibration, FeedBusinessModel
 from src.models.cycle import Phase, Stock
 from src.models.farm import FarmBusinessModel
 from src.simulations.simulation import Simulation
 from src.utils.config import TMP_DIR
 
-# @pytest.mark.only
 class TestSimulation():
     @pytest.mark.parametrize("params", [
         {"id": "1"},
@@ -101,7 +100,7 @@ class TestSimulation():
 
         store_list = sim.list_assets("FeedStore")
         assert count == len(store_list)
-    
+
     @pytest.mark.parametrize("params", [
         {"duration": 10},
     ])
@@ -111,13 +110,13 @@ class TestSimulation():
         stock = Stock(id=1, type="Catfish", phases=phases, size="Small_Fingerlin", count=10)
         farm_business_model = FarmBusinessModel(
             stocks=[stock],
-            feed_grade={0: 'High', 200: 'Medium'},
+            feed_rates={0: 1.2, 200: 1.4},
             feed_floating={0: True, 200: False},
         )
         feed_business_model = FeedBusinessModel()
 
         sim = Simulation(
-            businesses=BusinessModel(
+            calibration=Calibration(
                 farmers={"Random": farm_business_model}, 
                 feed_stores={"Random": feed_business_model}
             ), 
@@ -147,7 +146,7 @@ class TestSimulation():
         duration = params['duration']
         inflated_price = params['inflated_price']
 
-        sim = Simulation(inflation_rate=rate)
+        sim = Simulation(calibration=Calibration(inflation_rate=rate))
         sim.run(duration)
 
         p = sim.inflated_price(price)

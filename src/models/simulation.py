@@ -17,7 +17,6 @@ class SimulationModel(Entity):
     datasets: dict[str, list[dict]] = Field(default_factory=dict, description="The tables for the entity")
     out_dir: str = Field(default=DATA_DIR, description="The directory to store dataset")
     checkpoint_interval: int = Field(default=1, description="Optional parameters")
-    inflation_rate: float = Field(default=0.2, description="The rate of inflation in the simulation", gt=0, lt=1)
     version: int = Field(default=0, description="The simulation version")
 
     @computed_field
